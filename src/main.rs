@@ -117,7 +117,13 @@ fn main() {
     }
 
     if ingest_only || bench {
-        let root = archive_arg.unwrap_or_else(|| PathBuf::from("/home/youg/Insta"));
+        let Some(root) = archive_arg
+            .or_else(|| config::load_config().active_archive.map(PathBuf::from))
+            .filter(|p| p.is_dir())
+        else {
+            eprintln!("Error: pass --archive <DIR> pointing to an Instagram export folder.");
+            std::process::exit(1);
+        };
         let db_path = config::db_path_for(&root);
         println!("Archive: {}", root.display());
         println!("DB path: {}", db_path.display());

@@ -4,14 +4,13 @@ use gtk4::prelude::*;
 pub struct WelcomeView {
     pub root: gtk4::Box,
     pub pick_btn: gtk4::Button,
-    pub default_btn: gtk4::Button,
     pub progress_box: gtk4::Box,
     pub stage_lbl: gtk4::Label,
     pub detail_lbl: gtk4::Label,
     pub progress_bar: gtk4::ProgressBar,
 }
 
-pub fn build_welcome_view(has_default_insta: bool) -> WelcomeView {
+pub fn build_welcome_view() -> WelcomeView {
     let root = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
     root.set_halign(gtk4::Align::Center);
     root.set_valign(gtk4::Align::Center);
@@ -32,7 +31,7 @@ pub fn build_welcome_view(has_default_insta: bool) -> WelcomeView {
     root.append(&title);
 
     let sub = gtk4::Label::new(Some(
-        "Ultra-fast Linux native Instagram Archive & Time Machine.\nHandles 10+ years of daily data smoothly on modest laptops.",
+        "Ultra-fast Linux & Windows native Instagram Archive & Time Machine.\nHandles 10+ years of daily data smoothly on modest laptops.",
     ));
     sub.set_justify(gtk4::Justification::Center);
     sub.add_css_class("ig-subtitle");
@@ -42,11 +41,7 @@ pub fn build_welcome_view(has_default_insta: bool) -> WelcomeView {
     btn_box.set_halign(gtk4::Align::Center);
     let pick_btn = gtk4::Button::with_label("Open Instagram Export Folder...");
     pick_btn.add_css_class("ig-primary-btn");
-    let default_btn = gtk4::Button::with_label("Open /home/youg/Insta");
-    default_btn.add_css_class("ig-secondary-btn");
-    default_btn.set_visible(has_default_insta);
     btn_box.append(&pick_btn);
-    btn_box.append(&default_btn);
     root.append(&btn_box);
 
     let progress_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
@@ -78,7 +73,6 @@ pub fn build_welcome_view(has_default_insta: bool) -> WelcomeView {
     WelcomeView {
         root,
         pick_btn,
-        default_btn,
         progress_box,
         stage_lbl,
         detail_lbl,
@@ -90,7 +84,6 @@ impl WelcomeView {
     pub fn set_progress(&self, p: &IngestProgress) {
         self.progress_box.set_visible(true);
         self.pick_btn.set_sensitive(false);
-        self.default_btn.set_sensitive(false);
         self.stage_lbl.set_text(&p.stage);
         let frac = if p.total > 0 {
             (p.current as f64 / p.total as f64).clamp(0.0, 1.0)
@@ -105,6 +98,5 @@ impl WelcomeView {
     pub fn set_idle(&self) {
         self.progress_box.set_visible(false);
         self.pick_btn.set_sensitive(true);
-        self.default_btn.set_sensitive(true);
     }
 }

@@ -25,7 +25,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::AdwApplicationWindowExt;
 use std::cell::{Cell, RefCell};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -296,8 +296,7 @@ pub fn build_and_run_window(
     root_stack.set_transition_duration(180);
     win.set_content(Some(&root_stack));
 
-    let default_insta = PathBuf::from("/home/youg/Insta");
-    let welcome = Rc::new(welcome::build_welcome_view(default_insta.is_dir()));
+    let welcome = Rc::new(welcome::build_welcome_view());
     root_stack.add_named(&welcome.root, Some("welcome"));
 
     let shell = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -1430,7 +1429,6 @@ pub fn build_and_run_window(
                             fin();
                         } else {
                             wc.pick_btn.set_sensitive(true);
-                            wc.default_btn.set_sensitive(true);
                         }
                         return glib::ControlFlow::Break;
                     }
@@ -1461,9 +1459,6 @@ pub fn build_and_run_window(
 
     let ofd_w = open_folder_dialog.clone();
     welcome.pick_btn.connect_clicked(move |_| ofd_w());
-    let la_def = load_archive_proxy.clone();
-    let di_c = default_insta.clone();
-    welcome.default_btn.connect_clicked(move |_| la_def(di_c.clone(), false));
 
     {
         let par = win_gtk.clone();
@@ -1622,13 +1617,7 @@ pub fn build_and_run_window(
 
     let auto_open = {
         let ar = state.borrow().archive_root.clone();
-        if ar.is_dir() {
-            Some(ar)
-        } else if Path::new("/home/youg/Insta").is_dir() {
-            Some(PathBuf::from("/home/youg/Insta"))
-        } else {
-            None
-        }
+        ar.is_dir().then_some(ar)
     };
     if let Some(path) = auto_open {
         load_archive_proxy(path, false);
