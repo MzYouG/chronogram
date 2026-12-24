@@ -1,0 +1,278 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.1)"
+        required: true
+        default: "v0.1"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux Native + AppImage (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install GTK4, libadwaita, GStreamer & AppImage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config curl ca-certificates desktop-file-utils \
+            libfuse2t64 file patchelf \
+            libgtk-4-dev libadwaita-1-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav \
+            libglib2.0-bin libgdk-pixbuf-2.0-0 librsvg2-common \
+            adwaita-icon-theme hicolor-icon-theme
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --release
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package native tarball (for curl installer)
+        env:
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          mkdir -p dist/tar
+          cp target/release/chronogram dist/tar/chronogram
+          cp assets/chronogram.svg dist/tar/chronogram.svg
+          cp install.sh dist/tar/install.sh
+          cp README.md dist/tar/README.md
+          cat > dist/tar/chronogram.desktop <<'EOF'
+          [Desktop Entry]
+          Name=Chronogram
+          Comment=Fast Instagram archive viewer & Time Machine
+          Exec=chronogram %f
+          Icon=chronogram
+          Terminal=false
+          Type=Application
+          Categories=Graphics;Photography;Utility;
+          StartupNotify=true
+          EOF
+          tar -C dist/tar -czf "dist/chronogram-${TAG}-linux-x86_64.tar.gz" .
+
+      - name: Build portable AppImage
+        env:
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          APPDIR="$PWD/Chronogram.AppDir"
+          rm -rf "$APPDIR"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" \
+                   "$APPDIR/usr/share/applications" \
+                   "$APPDIR/usr/share/icons/hicolor/scalable/apps" \
+                   "$APPDIR/usr/share/glib-2.0/schemas"
+
+          cp target/release/chronogram "$APPDIR/usr/bin/chronogram"
+          cp assets/chronogram.svg "$APPDIR/chronogram.svg"
+          cp assets/chronogram.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/chronogram.svg"
+          cat > "$APPDIR/chronogram.desktop" <<'EOF'
+          [Desktop Entry]
+          Name=Chronogram
+          Comment=Fast Instagram archive viewer & Time Machine
+          Exec=chronogram %f
+          Icon=chronogram
+          Terminal=false
+          Type=Application
+          Categories=Graphics;Photography;Utility;
+          StartupNotify=true
+          EOF
+          cp "$APPDIR/chronogram.desktop" "$APPDIR/usr/share/applications/chronogram.desktop"
+
+          # Bundle non-core shared libraries while keeping host glibc/Mesa/Vulkan/Wayland drivers
+          ldd target/release/chronogram | awk '/=> \//{print $3}' | sort -u | while read -r lib; do
+            base="$(basename "$lib")"
+            case "$base" in
+              libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libgcc_s.so.*|libstdc++.so.*|\
+              ld-linux*.so.*|libresolv.so.*|libwayland-*.so.*|libEGL*.so.*|libGL*.so.*|libvulkan*.so.*|\
+              libdrm*.so.*|libgbm*.so.*|libX11*.so.*|libxcb*.so.*|libfontconfig*.so.*|libfreetype*.so.*|\
+              libexpat.so.*|libz.so.*|libharfbuzz*.so.*)
+                continue
+                ;;
+            esac
+            cp -L "$lib" "$APPDIR/usr/lib/$base" || true
+          done
+
+          # Copy GLib schemas & compile
+          cp -a /usr/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" || true
+          glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas" || true
+
+          # Bundle GStreamer plugins
+          GST_DIR="/usr/lib/x86_64-linux-gnu/gstreamer-1.0"
+          if [[ -d "$GST_DIR" ]]; then
+            mkdir -p "$APPDIR/usr/lib/gstreamer-1.0"
+            cp -a "$GST_DIR"/*.so "$APPDIR/usr/lib/gstreamer-1.0/" || true
+          fi
+
+          cat > "$APPDIR/AppRun" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export XDG_DATA_DIRS="${HERE}/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}:/usr/local/share:/usr/share"
+          export GSETTINGS_SCHEMA_DIR="${HERE}/usr/share/glib-2.0/schemas"
+          export GST_PLUGIN_SYSTEM_PATH_1_0="${HERE}/usr/lib/gstreamer-1.0${GST_PLUGIN_SYSTEM_PATH_1_0:+:$GST_PLUGIN_SYSTEM_PATH_1_0}"
+          exec "${HERE}/usr/bin/chronogram" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fsSL -o appimagetool.AppImage \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool.AppImage
+          ARCH=x86_64 ./appimagetool.AppImage --appimage-extract-and-run \
+            "$APPDIR" "dist/chronogram-${TAG}-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: |
+            dist/chronogram-*.tar.gz
+            dist/chronogram-*.AppImage
+
+  windows:
+    name: Windows x86_64 (MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-libav
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            mingw-w64-ucrt-x86_64-librsvg
+            zip
+
+      - name: Run tests
+        run: cargo test --release
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Bundle Windows portable ZIP
+        env:
+          TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          OUT="dist/chronogram-${TAG}-windows-x86_64"
+          rm -rf dist "$OUT"
+          mkdir -p "$OUT/share/glib-2.0/schemas" \
+                   "$OUT/share/icons" \
+                   "$OUT/lib/gdk-pixbuf-2.0" \
+                   "$OUT/lib/gstreamer-1.0"
+
+          cp target/release/chronogram.exe "$OUT/chronogram.exe"
+          cp assets/chronogram.svg "$OUT/chronogram.svg"
+          cp README.md "$OUT/README.md"
+
+          # Copy all transitive UCRT64 runtime DLLs
+          ldd target/release/chronogram.exe | awk '/\/ucrt64\/bin\//{print $3}' | sort -u | while read -r dll; do
+            cp -u "$dll" "$OUT/"
+          done
+          cp -u /ucrt64/bin/gdbus.exe "$OUT/" || true
+          cp -u /ucrt64/bin/gspawn-win64-helper*.exe "$OUT/" || true
+
+          # Copy schemas, icons, loaders, and GStreamer plugins
+          cp -a /ucrt64/share/glib-2.0/schemas/* "$OUT/share/glib-2.0/schemas/" || true
+          glib-compile-schemas "$OUT/share/glib-2.0/schemas" || true
+          cp -a /ucrt64/share/icons/Adwaita "$OUT/share/icons/" || true
+          cp -a /ucrt64/share/icons/hicolor "$OUT/share/icons/" || true
+          cp -a /ucrt64/lib/gdk-pixbuf-2.0/* "$OUT/lib/gdk-pixbuf-2.0/" || true
+          cp -a /ucrt64/lib/gstreamer-1.0/*.dll "$OUT/lib/gstreamer-1.0/" || true
+
+          # Include DLL dependencies of bundled GStreamer plugins
+          find "$OUT/lib/gstreamer-1.0" -name '*.dll' -exec ldd {} + 2>/dev/null \
+            | awk '/\/ucrt64\/bin\//{print $3}' | sort -u | while read -r dll; do
+              cp -u "$dll" "$OUT/" || true
+            done
+
+          (cd dist && zip -r "chronogram-${TAG}-windows-x86_64.zip" "chronogram-${TAG}-windows-x86_64")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist/chronogram-*.zip
+
+  release:
+    name: Publish GitHub Release
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "value=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd artifacts
+          sha256sum chronogram-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.value }}
+          name: Chronogram ${{ steps.tag.outputs.value }}
+          generate_release_notes: true
+          files: |
+            artifacts/chronogram-*.AppImage
+            artifacts/chronogram-*.tar.gz
+            artifacts/chronogram-*.zip
+            artifacts/SHA256SUMS.txt

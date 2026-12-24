@@ -360,7 +360,7 @@ fn ffmpeg_thumb(src: &Path, dst: &Path, size_px: u32, seek: bool) -> bool {
     false
 }
 
-/// Open a file externally (mpv for media, xdg-open otherwise).
+/// Open a file externally (mpv for media when available, otherwise OS default handler).
 pub fn open_external(path: &str) {
     if path.is_empty() {
         return;
@@ -381,17 +381,38 @@ pub fn open_external(path: &str) {
     {
         return;
     }
-    let _ = Command::new("xdg-open").arg(path).spawn();
+    #[cfg(windows)]
+    {
+        let _ = Command::new("cmd").args(["/C", "start", "", path]).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = Command::new("xdg-open").arg(path).spawn();
+    }
 }
 
 pub fn reveal_in_file_manager(path: &str) {
-    if let Some(parent) = Path::new(path).parent() {
-        let _ = Command::new("xdg-open").arg(parent).spawn();
+    #[cfg(windows)]
+    {
+        let _ = Command::new("explorer").arg(format!("/select,{path}")).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(parent) = Path::new(path).parent() {
+            let _ = Command::new("xdg-open").arg(parent).spawn();
+        }
     }
 }
 
 pub fn open_url(url: &str) {
     if url.starts_with("http://") || url.starts_with("https://") {
-        let _ = Command::new("xdg-open").arg(url).spawn();
+        #[cfg(windows)]
+        {
+            let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = Command::new("xdg-open").arg(url).spawn();
+        }
     }
 }

@@ -2,7 +2,7 @@
 name = "chronogram"
 version = "0.1.0"
 edition = "2024"
-description = "Fast, low-memory Linux native Instagram archive viewer & Time Machine"
+description = "Fast, low-memory Linux & Windows native Instagram archive viewer & Time Machine"
 
 [dependencies]
 gtk4 = { version = "0.11", features = ["v4_16"] }
