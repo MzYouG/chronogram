@@ -103,20 +103,26 @@ viewport,
   color: #111115;
 }
 
-/* Sidebar — clean translucent-weight navigation rail */
+/* Sidebar — pure OLED Instagram Web rail (dark) / crisp white (light) */
 .ig-sidebar {
   background-color: var(--bg-sidebar);
-  border-right: 1px solid var(--border-subtle);
-  padding: 14px 10px 10px 10px;
+  border-right: 1px solid #262626;
+  padding: 16px 12px 12px 12px;
 }
 
-.ig-dark .ig-sidebar { background-color: #08080a; }
-.ig-light .ig-sidebar { background-color: #ffffff; }
+.ig-dark .ig-sidebar {
+  background-color: #000000;
+  border-right-color: #262626;
+}
+.ig-light .ig-sidebar {
+  background-color: #ffffff;
+  border-right-color: #dbdbdb;
+}
 
 .ig-wordmark {
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   color: var(--text-primary);
 }
 
@@ -124,7 +130,7 @@ viewport,
   min-width: 28px;
   min-height: 28px;
   border-radius: 9px;
-  background-image: linear-gradient(135deg, #f09433 0%, #e6683c 25%, #dc2743 52%, #cc2366 76%, #833ab4 100%);
+  background-image: linear-gradient(135deg, #feda75 0%, #fa7e1e 25%, #d62976 52%, #962fbf 78%, #4f5bd5 100%);
   color: #ffffff;
   font-weight: 900;
   font-size: 14px;
@@ -134,16 +140,17 @@ viewport,
   background-image: linear-gradient(135deg, #ff9f0a 0%, #ff5e3a 55%, #bf5af2 100%);
 }
 
-/* Navigation buttons — crisp vector icon + label, instant pointer-down press */
+/* Navigation buttons — tall, airy Instagram proportions + instant pointer-down press */
 .nav-btn {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 10px;
-  padding: 8px 11px;
-  color: var(--text-secondary);
-  font-size: 13.5px;
+  min-height: 36px;
+  padding: 6px 12px;
+  color: var(--text-primary);
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: -0.005em;
+  letter-spacing: -0.008em;
   box-shadow: none;
   transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
               background-color 140ms ease,
@@ -163,6 +170,10 @@ viewport,
   background-color: var(--bg-active);
   color: var(--text-primary);
   font-weight: 700;
+}
+
+.ig-dark .nav-btn.nav-active {
+  background-color: #1a1a1a;
 }
 
 /* Top Floating Chrome Bar (scroll-reactive frosted edge + CSD drag handle) */
@@ -200,7 +211,8 @@ viewport,
 }
 
 .ig-sidebar.sidebar-compact .nav-btn {
-  padding: 9px 0px;
+  min-height: 28px;
+  padding: 5px 0px;
 }
 
 /* Integrated Window Control Buttons (Reduce / Resize / Exit) */
@@ -603,10 +615,123 @@ button.search-seg-btn.seg-active,
 
 .ig-post-card {
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-top-color: var(--border-top-edge);
-  border-radius: 16px;
+  border: 1px solid #262626;
+  border-radius: 8px;
   padding: 0;
+}
+
+.ig-dark .ig-post-card {
+  background-color: #000000;
+  border-color: #262626;
+}
+
+.ig-light .ig-post-card {
+  background-color: #ffffff;
+  border-color: #dbdbdb;
+}
+
+.ig-post-media-stage {
+  background-image: linear-gradient(135deg, #1b1b24 0%, #2a2433 55%, #16161b 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ig-light .ig-post-media-stage {
+  background-image: linear-gradient(135deg, #f2f2f7 0%, #e9e9f2 55%, #f5f5f7 100%);
+  border-top-color: rgba(0, 0, 0, 0.06);
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+button.ig-post-action-btn,
+.ig-post-action-btn {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 999px;
+  padding: 6px;
+  color: var(--text-primary);
+  transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 120ms ease,
+              color 120ms ease;
+}
+
+button.ig-post-action-btn:hover,
+.ig-post-action-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+button.ig-post-action-btn:active,
+.ig-post-action-btn:active {
+  transform: scale(0.88);
+}
+
+button.ig-post-action-saved,
+.ig-post-action-saved {
+  color: #ff9f0a;
+}
+
+button.ig-link-btn,
+.ig-link-btn {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 2px 6px;
+  color: #4da3ff;
+  font-size: 12px;
+  font-weight: 700;
+  transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1),
+              opacity 120ms ease;
+}
+
+.ig-light button.ig-link-btn,
+.ig-light .ig-link-btn {
+  color: #007aff;
+}
+
+button.ig-link-btn:hover,
+.ig-link-btn:hover {
+  opacity: 0.80;
+}
+
+button.ig-link-btn:active,
+.ig-link-btn:active {
+  transform: scale(0.95);
+}
+
+.ig-home-rail-card {
+  background-color: transparent;
+  border: 1px solid #262626;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.ig-light .ig-home-rail-card {
+  background-color: #ffffff;
+  border-color: #dbdbdb;
+}
+
+.dm-messages-shell {
+  border: 1px solid #262626;
+  border-radius: 10px;
+}
+
+.ig-light .dm-messages-shell {
+  border-color: #dbdbdb;
+}
+
+.dm-empty-circle {
+  min-width: 76px;
+  min-height: 76px;
+  border-radius: 999px;
+  border: 2px solid var(--text-primary);
+  color: var(--text-primary);
+}
+
+.mode-turbo .ig-post-action-btn:active,
+.mode-turbo .ig-link-btn:active {
+  transform: none;
 }
 
 .ig-stat-card {
@@ -791,15 +916,15 @@ menubutton.ig-secondary-btn > button {
 
 .ig-secondary-btn:active { transform: scale(0.97); }
 
-/* Story Rings with subtle hover lift (GPU transform only!) */
+/* Classic Instagram Story Rings with subtle hover lift (GPU transform only!) */
 .story-ring-outer {
-  padding: 2.5px;
+  padding: 3px;
   border-radius: 999px;
-  background-image: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+  background-image: linear-gradient(45deg, #feda75 0%, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5 100%);
 }
 
 .story-ring-tm {
-  padding: 2.5px;
+  padding: 3px;
   border-radius: 999px;
   background-image: linear-gradient(135deg, #ff9f0a 0%, #ff453a 100%);
 }

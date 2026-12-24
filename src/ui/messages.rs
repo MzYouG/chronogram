@@ -53,6 +53,7 @@ pub struct MessagesView {
     msg_store: gtk4::StringList,
     msg_list: gtk4::ListView,
     msg_scroll: gtk4::ScrolledWindow,
+    chat_stack: gtk4::Stack,
     load_older_btn: gtk4::Button,
     peek_future: Rc<Cell<bool>>,
     peek_btn: gtk4::Button,
@@ -72,6 +73,12 @@ impl MessagesView {
         on_jump_day: Rc<dyn Fn(i32)>,
     ) -> Rc<Self> {
         let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        root.add_css_class("dm-messages-shell");
+        root.set_overflow(gtk4::Overflow::Hidden);
+        root.set_margin_start(10);
+        root.set_margin_end(10);
+        root.set_margin_top(10);
+        root.set_margin_bottom(10);
         root.set_hexpand(true);
         root.set_vexpand(true);
 
@@ -222,6 +229,8 @@ impl MessagesView {
         });
 
         let t_sel = gtk4::SingleSelection::new(Some(thread_store.clone()));
+        t_sel.set_autoselect(false);
+        t_sel.set_can_unselect(true);
         let t_list = gtk4::ListView::new(Some(t_sel.clone()), Some(t_factory));
         t_list.add_css_class("ig-clean-list");
         let t_sc = gtk4::ScrolledWindow::builder().vexpand(true).build();
@@ -629,7 +638,38 @@ impl MessagesView {
         msg_list.add_css_class("ig-clean-list");
         let msg_scroll = gtk4::ScrolledWindow::builder().vexpand(true).hexpand(true).build();
         msg_scroll.set_child(Some(&msg_list));
-        right.append(&msg_scroll);
+
+        let chat_stack = gtk4::Stack::new();
+        chat_stack.set_transition_type(gtk4::StackTransitionType::None);
+        chat_stack.set_vexpand(true);
+        chat_stack.set_hexpand(true);
+
+        // Authentic Instagram "Your messages" empty state
+        let empty_box = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+        empty_box.set_valign(gtk4::Align::Center);
+        empty_box.set_halign(gtk4::Align::Center);
+        let empty_ico_wrap = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        empty_ico_wrap.add_css_class("dm-empty-circle");
+        empty_ico_wrap.set_halign(gtk4::Align::Center);
+        empty_ico_wrap.set_valign(gtk4::Align::Center);
+        let empty_ico = gtk4::Image::from_icon_name("mail-unread-symbolic");
+        empty_ico.set_pixel_size(crate::ui::theme::px(32, init_scale));
+        empty_ico.set_valign(gtk4::Align::Center);
+        empty_ico.set_halign(gtk4::Align::Center);
+        empty_ico.set_vexpand(true);
+        empty_ico_wrap.append(&empty_ico);
+        let empty_title = gtk4::Label::new(Some("Your messages"));
+        empty_title.add_css_class("ig-view-title");
+        let empty_sub = gtk4::Label::new(Some("Select a conversation or search people & message text on the left."));
+        empty_sub.add_css_class("ig-muted");
+        empty_box.append(&empty_ico_wrap);
+        empty_box.append(&empty_title);
+        empty_box.append(&empty_sub);
+
+        chat_stack.add_named(&empty_box, Some("empty"));
+        chat_stack.add_named(&msg_scroll, Some("chat"));
+        chat_stack.set_visible_child_name("empty");
+        right.append(&chat_stack);
         root.append(&right);
 
         // === RIGHT SLIDE-IN DRAWER: CHAT DETAILS & SHARED MEDIA (IG `ⓘ`) ===
@@ -681,6 +721,7 @@ impl MessagesView {
             msg_store,
             msg_list,
             msg_scroll,
+            chat_stack,
             load_older_btn,
             peek_future: Rc::new(Cell::new(false)),
             peek_btn,
@@ -908,8 +949,8 @@ impl MessagesView {
             if self.drawer_open.get() {
                 self.render_drawer();
             }
-        } else if let Some(first) = self.threads.borrow().first().cloned() {
-            self.open_thread(first, None);
+        } else {
+            self.chat_stack.set_visible_child_name("empty");
         }
     }
 
@@ -1200,6 +1241,7 @@ impl MessagesView {
     }
 
     pub fn open_thread(self: &Rc<Self>, th: ThreadSummary, jump_day: Option<i32>) {
+        self.chat_stack.set_visible_child_name("chat");
         self.chat_title_lbl.set_text(&th.title);
         let msg_word = if th.message_count == 1 { "msg" } else { "msgs" };
         let date_span = if th.first_day == th.last_day || th.first_day <= 0 {

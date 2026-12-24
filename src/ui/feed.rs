@@ -16,6 +16,8 @@ pub struct FeedView {
     on_jump_day: Rc<dyn Fn(i32)>,
     on_open_thread: Rc<dyn Fn(i64, Option<i32>)>,
     on_apply_scope: Rc<dyn Fn(DateScope)>,
+    on_navigate: Rc<dyn Fn(AppPage)>,
+    right_rail: gtk4::Box,
 }
 
 impl FeedView {
@@ -25,21 +27,34 @@ impl FeedView {
         on_jump_day: Rc<dyn Fn(i32)>,
         on_open_thread: Rc<dyn Fn(i64, Option<i32>)>,
         on_apply_scope: Rc<dyn Fn(DateScope)>,
+        on_navigate: Rc<dyn Fn(AppPage)>,
     ) -> Self {
         let scroll = gtk4::ScrolledWindow::builder()
             .hexpand(true)
             .vexpand(true)
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .build();
-        let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
-        outer.set_margin_start(20);
-        outer.set_margin_end(20);
-        outer.set_margin_top(16);
-        outer.set_margin_bottom(28);
+        let init_scale = state.borrow().ui_scale;
+        let layout = gtk4::Box::new(gtk4::Orientation::Horizontal, 32);
+        layout.set_margin_start(22);
+        layout.set_margin_end(22);
+        layout.set_margin_top(18);
+        layout.set_margin_bottom(32);
+
+        let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+        outer.set_hexpand(true);
+
+        let right_rail = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+        right_rail.set_valign(gtk4::Align::Start);
+        right_rail.set_width_request(crate::ui::theme::px(290, init_scale));
+
+        layout.append(&outer);
+        layout.append(&right_rail);
+
         let clamp = libadwaita::Clamp::builder()
-            .maximum_size(crate::ui::theme::px(780, state.borrow().ui_scale))
-            .tightening_threshold(520)
-            .child(&outer)
+            .maximum_size(crate::ui::theme::px(1020, init_scale).min(1120))
+            .tightening_threshold(720)
+            .child(&layout)
             .build();
         scroll.set_child(Some(&clamp));
 
@@ -52,26 +67,36 @@ impl FeedView {
             on_jump_day,
             on_open_thread,
             on_apply_scope,
+            on_navigate,
+            right_rail,
         }
     }
 
     pub fn apply_scale(&self, scale: f64) {
-        self.clamp.set_maximum_size(crate::ui::theme::px(780, scale));
+        self.clamp.set_maximum_size(crate::ui::theme::px(1020, scale).min(1120));
+        self.right_rail.set_width_request(crate::ui::theme::px(290, scale).min(320));
+        self.right_rail.set_visible(scale <= 1.20);
     }
 
     pub fn refresh(&self) {
         while let Some(ch) = self.content.first_child() {
             self.content.remove(&ch);
         }
-        let (scope, root_s, thumbs, turbo) = {
+        while let Some(ch) = self.right_rail.first_child() {
+            self.right_rail.remove(&ch);
+        }
+        let (scope, root_s, thumbs, turbo, scale) = {
             let st = self.state.borrow();
             (
                 st.date_scope,
                 st.archive_root.to_string_lossy().to_string(),
                 st.thumbs.clone(),
                 st.turbo_mode,
+                st.ui_scale,
             )
         };
+        self.right_rail.set_visible(scale <= 1.20);
+        self.populate_right_rail(scope, thumbs.clone());
 
         match scope {
             DateScope::SingleDay(d) => self.render_time_machine_home(d, false, &root_s, thumbs),
@@ -79,6 +104,167 @@ impl FeedView {
             DateScope::Range { .. } => self.render_interval_home(scope, &root_s, thumbs),
             DateScope::AllHistory => self.render_turbo_home(&root_s, thumbs, turbo),
         }
+    }
+
+    /// Instagram Web-style right rail populated strictly from real archive data (no dummy users!).
+    fn populate_right_rail(&self, scope: DateScope, thumbs: Option<crate::media::ThumbCache>) {
+        let scale = self.state.borrow().ui_scale;
+        let (prof, counts, top_threads, otd_days) = {
+            let st = self.state.borrow();
+            let Some(ref conn) = st.reader else { return };
+            let as_of = scope.primary_day();
+            let prof = queries::reconstruct_profile(conn, as_of);
+            let top = queries::load_threads_scoped(conn, None, "", true, false, false, false, scope, 4);
+            let otd_anchor = as_of.unwrap_or(st.meta.last_day_int);
+            let otd = if otd_anchor > 20100000 {
+                queries::load_same_month_day_other_years(conn, otd_anchor)
+            } else {
+                Vec::new()
+            };
+            (prof, st.counts.clone(), top, otd)
+        };
+
+        // 1. Your Profile Card (mirrors Instagram's top-right account card)
+        let me_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+        me_row.add_css_class("ig-home-rail-card");
+        let av_sz = crate::ui::theme::px(44, scale);
+        if let Some(ref photo) = prof.profile_photo_abs {
+            let pic = gtk4::Picture::new();
+            pic.set_width_request(av_sz);
+            pic.set_height_request(av_sz);
+            pic.set_content_fit(gtk4::ContentFit::Cover);
+            pic.set_can_shrink(true);
+            pic.add_css_class("story-avatar-round");
+            pic.set_overflow(gtk4::Overflow::Hidden);
+            if let Some(ref tc) = thumbs {
+                let pc = pic.clone();
+                tc.request(photo, false, 120, move |t| {
+                    if let Some(tx) = t { pc.set_paintable(Some(&tx)); }
+                });
+            }
+            me_row.append(&pic);
+        } else {
+            me_row.append(&make_avatar_monogram(&prof.username, av_sz));
+        }
+        let me_mid = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
+        me_mid.set_hexpand(true);
+        let me_user = gtk4::Label::new(Some(&if prof.username.is_empty() {
+            "Archive Profile".into()
+        } else {
+            format!("@{}", prof.username)
+        }));
+        me_user.set_xalign(0.0);
+        me_user.add_css_class("heading");
+        me_user.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        let me_sub = gtk4::Label::new(Some(&format!(
+            "{} posts · {} stories",
+            format_compact(prof.posts_count + prof.archived_count),
+            format_compact(prof.stories_count)
+        )));
+        me_sub.set_xalign(0.0);
+        me_sub.add_css_class("ig-muted");
+        me_mid.append(&me_user);
+        me_mid.append(&me_sub);
+        me_row.append(&me_mid);
+
+        let prof_btn = gtk4::Button::with_label("Profile");
+        prof_btn.add_css_class("ig-link-btn");
+        let nav = self.on_navigate.clone();
+        prof_btn.connect_clicked(move |_| nav(AppPage::Profile));
+        me_row.append(&prof_btn);
+        self.right_rail.append(&me_row);
+
+        // 2. Top Conversations (real archive threads!)
+        if !top_threads.is_empty() {
+            let th_card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+            th_card.add_css_class("ig-home-rail-card");
+            let th_hdr = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+            let th_title = gtk4::Label::new(Some("Top Conversations"));
+            th_title.add_css_class("ig-muted");
+            th_title.set_hexpand(true);
+            th_title.set_xalign(0.0);
+            let see_all = gtk4::Button::with_label("See All");
+            see_all.add_css_class("ig-link-btn");
+            let nav_m = self.on_navigate.clone();
+            see_all.connect_clicked(move |_| nav_m(AppPage::Messages));
+            th_hdr.append(&th_title);
+            th_hdr.append(&see_all);
+            th_card.append(&th_hdr);
+
+            for t in top_threads {
+                let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 9);
+                row.append(&make_avatar_monogram(&t.title, crate::ui::theme::px(34, scale)));
+                let mid = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
+                mid.set_hexpand(true);
+                let nm = gtk4::Label::new(Some(&t.title));
+                nm.set_xalign(0.0);
+                nm.add_css_class("heading");
+                nm.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                let sub = gtk4::Label::new(Some(&format!(
+                    "{} msgs · {}",
+                    format_compact(t.message_count),
+                    day_int_to_short(t.last_day)
+                )));
+                sub.set_xalign(0.0);
+                sub.add_css_class("ig-muted");
+                mid.append(&nm);
+                mid.append(&sub);
+                row.append(&mid);
+
+                let open_b = gtk4::Button::with_label("Open");
+                open_b.add_css_class("ig-link-btn");
+                let ot = self.on_open_thread.clone();
+                let tid = t.id;
+                let jd = scope.primary_day();
+                open_b.connect_clicked(move |_| ot(tid, jd));
+                row.append(&open_b);
+                th_card.append(&row);
+            }
+            self.right_rail.append(&th_card);
+        }
+
+        // 3. On This Day Quick Jumps
+        if !otd_days.is_empty() {
+            let mem_card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+            mem_card.add_css_class("ig-home-rail-card");
+            let mt = gtk4::Label::new(Some("On This Day"));
+            mt.add_css_class("ig-muted");
+            mt.set_xalign(0.0);
+            mem_card.append(&mt);
+            for (yr, ds) in otd_days.iter().take(4) {
+                let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+                let lbl = gtk4::Label::new(Some(&format!(
+                    "{yr} · {} msgs · {} stories",
+                    format_compact(ds.msgs_sent + ds.msgs_recv),
+                    ds.stories
+                )));
+                lbl.set_xalign(0.0);
+                lbl.set_hexpand(true);
+                lbl.add_css_class("ig-subtitle");
+                let jb = gtk4::Button::with_label("Jump");
+                jb.add_css_class("ig-link-btn");
+                let jd = self.on_jump_day.clone();
+                let day = ds.day_int;
+                jb.connect_clicked(move |_| jd(day));
+                row.append(&lbl);
+                row.append(&jb);
+                mem_card.append(&row);
+            }
+            self.right_rail.append(&mem_card);
+        }
+
+        // 4. Footer Note (matches Instagram Web right-rail polish)
+        let foot = gtk4::Label::new(Some(&format!(
+            "{} active days · {} media files · {}\nRead-only archive · Chronogram v0.1",
+            format_compact(counts.active_days),
+            format_compact(counts.media_total),
+            format_bytes(counts.media_bytes)
+        )));
+        foot.add_css_class("ig-muted");
+        foot.set_wrap(true);
+        foot.set_xalign(0.0);
+        foot.set_margin_start(4);
+        self.right_rail.append(&foot);
     }
 
     fn render_interval_home(
@@ -680,18 +866,19 @@ impl FeedView {
         }
         card.append(&hdr);
 
-        // Media preview
+        // Media preview (crisp edge-to-edge Instagram media stage)
         if let Some(ref mp) = p.primary_media_path {
             let is_vid = p.primary_media_kind.as_deref() == Some("video") || mp.ends_with(".mp4");
             let overlay = gtk4::Overlay::new();
+            overlay.add_css_class("ig-post-media-stage");
             let pic = gtk4::Picture::new();
-            pic.set_height_request(360);
+            pic.set_height_request(crate::ui::theme::px(420, self.state.borrow().ui_scale));
             pic.set_hexpand(true);
             pic.set_can_shrink(true);
             pic.set_content_fit(gtk4::ContentFit::Cover);
             if let Some(ref tc) = thumbs {
                 let pc = pic.clone();
-                tc.request(mp, is_vid, 640, move |tex| {
+                tc.request(mp, is_vid, 680, move |tex| {
                     if let Some(t) = tex {
                         pc.set_paintable(Some(&t));
                     }
@@ -739,12 +926,81 @@ impl FeedView {
             card.append(&overlay);
         }
 
-        // Caption & Footer
+        // Authentic Instagram Action Row (Heart/Star · Jump to Day · Open Link | Bookmark)
         let foot = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-        foot.set_margin_start(14);
-        foot.set_margin_end(14);
-        foot.set_margin_top(10);
-        foot.set_margin_bottom(12);
+        foot.set_margin_start(12);
+        foot.set_margin_end(12);
+        foot.set_margin_top(6);
+        foot.set_margin_bottom(14);
+
+        let act_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        let like_ico = gtk4::Button::from_icon_name("emblem-favorite-symbolic");
+        like_ico.add_css_class("ig-post-action-btn");
+        if p.is_bookmarked {
+            like_ico.add_css_class("ig-post-action-saved");
+        }
+        like_ico.set_tooltip_text(Some("Star / bookmark post"));
+        act_row.append(&like_ico);
+
+        if p.day_int > 0 {
+            let tm_ico = gtk4::Button::from_icon_name("document-open-recent-symbolic");
+            tm_ico.add_css_class("ig-post-action-btn");
+            tm_ico.set_tooltip_text(Some(&format!("Time Machine: {}", day_int_to_pretty(p.day_int))));
+            let jd = self.on_jump_day.clone();
+            let d = p.day_int;
+            tm_ico.connect_clicked(move |_| jd(d));
+            act_row.append(&tm_ico);
+        }
+        if !p.url.is_empty() {
+            let u = gtk4::Button::from_icon_name("adw-external-link-symbolic");
+            u.add_css_class("ig-post-action-btn");
+            u.set_tooltip_text(Some("Open on Instagram"));
+            let url = p.url.clone();
+            u.connect_clicked(move |_| crate::media::open_url(&url));
+            act_row.append(&u);
+        }
+        let act_sp = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        act_sp.set_hexpand(true);
+        act_row.append(&act_sp);
+
+        let bm_ico = gtk4::Button::from_icon_name(if p.is_bookmarked {
+            "starred-symbolic"
+        } else {
+            "non-starred-symbolic"
+        });
+        bm_ico.add_css_class("ig-post-action-btn");
+        if p.is_bookmarked {
+            bm_ico.add_css_class("ig-post-action-saved");
+        }
+        bm_ico.set_tooltip_text(Some(if p.is_bookmarked { "Saved" } else { "Save bookmark" }));
+        {
+            let st_bm = self.state.clone();
+            let pid = p.id;
+            let lc = like_ico.clone();
+            let bc = bm_ico.clone();
+            let toggle = Rc::new(move || {
+                if let Some(ref conn) = st_bm.borrow().reader
+                    && let Ok(on) = queries::toggle_bookmark(conn, "post", pid, "")
+                {
+                    bc.set_icon_name(if on { "starred-symbolic" } else { "non-starred-symbolic" });
+                    if on {
+                        lc.add_css_class("ig-post-action-saved");
+                        bc.add_css_class("ig-post-action-saved");
+                    } else {
+                        lc.remove_css_class("ig-post-action-saved");
+                        bc.remove_css_class("ig-post-action-saved");
+                    }
+                }
+            });
+            let t1 = toggle.clone();
+            like_ico.connect_clicked(move |_| t1());
+            let t2 = toggle.clone();
+            bm_ico.connect_clicked(move |_| t2());
+        }
+        act_row.append(&bm_ico);
+        foot.append(&act_row);
+
+        // Inline Instagram-style `<b>username</b> caption`
         if !p.title.is_empty() && !matches!(p.title.as_str(), "Media" | "Owner" | "Hashtags" | "User Information") {
             let tl = gtk4::Label::new(Some(&p.title));
             tl.set_xalign(0.0);
@@ -753,7 +1009,12 @@ impl FeedView {
             foot.append(&tl);
         }
         if !p.caption.is_empty() {
-            let cl = gtk4::Label::new(Some(&p.caption));
+            let cl = gtk4::Label::new(None);
+            cl.set_markup(&format!(
+                "<b>{}</b>  {}",
+                crate::db::search_engine::escape_markup(&owner),
+                crate::db::search_engine::escape_markup(&p.caption)
+            ));
             cl.set_xalign(0.0);
             cl.set_wrap(true);
             cl.set_selectable(true);
@@ -761,36 +1022,30 @@ impl FeedView {
             cl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             foot.append(&cl);
         }
-        let act_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        let bm = gtk4::Button::with_label(if p.is_bookmarked { "★ Saved" } else { "☆ Save" });
-        bm.add_css_class("ig-secondary-btn");
-        let st_bm = self.state.clone();
-        let pid = p.id;
-        let bmc = bm.clone();
-        bm.connect_clicked(move |_| {
-            if let Some(ref conn) = st_bm.borrow().reader
-                && let Ok(on) = queries::toggle_bookmark(conn, "post", pid, "")
-            {
-                bmc.set_label(if on { "★ Saved" } else { "☆ Save" });
+        let cap_low = p.caption.to_lowercase();
+        let extra_tags: Vec<&str> = p
+            .hashtags
+            .split_whitespace()
+            .filter(|tag| !cap_low.contains(&format!("#{}", tag.to_lowercase())))
+            .collect();
+        if !extra_tags.is_empty() || !p.place.is_empty() {
+            let meta_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+            if !p.place.is_empty() {
+                let pl = gtk4::Label::new(Some(&p.place));
+                pl.add_css_class("ig-muted");
+                pl.set_xalign(0.0);
+                meta_row.append(&pl);
             }
-        });
-        act_row.append(&bm);
-        if !p.url.is_empty() {
-            let u = gtk4::Button::with_label("↗ Instagram");
-            u.add_css_class("ig-secondary-btn");
-            let url = p.url.clone();
-            u.connect_clicked(move |_| crate::media::open_url(&url));
-            act_row.append(&u);
+            if !extra_tags.is_empty() {
+                let ht = gtk4::Label::new(Some(&format!("#{}", extra_tags.join(" #"))));
+                ht.add_css_class("ig-muted");
+                ht.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                ht.set_hexpand(true);
+                ht.set_xalign(0.0);
+                meta_row.append(&ht);
+            }
+            foot.append(&meta_row);
         }
-        if !p.hashtags.is_empty() {
-            let ht = gtk4::Label::new(Some(&format!("#{}", p.hashtags.replace(' ', " #"))));
-            ht.add_css_class("ig-muted");
-            ht.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-            ht.set_hexpand(true);
-            ht.set_xalign(1.0);
-            act_row.append(&ht);
-        }
-        foot.append(&act_row);
         card.append(&foot);
         self.content.append(&card);
     }

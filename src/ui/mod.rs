@@ -306,7 +306,7 @@ pub fn build_and_run_window(
     // === LEFT COLLAPSIBLE SIDEBAR (Expanded 214px ↔ Compact 68px Icon Rail) ===
     let sidebar = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     sidebar.add_css_class("ig-sidebar");
-    sidebar.set_width_request(theme::px(228, init_scale));
+    sidebar.set_width_request(theme::px(232, init_scale).min(272));
 
     let brand_handle = gtk4::WindowHandle::new();
     let brand_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
@@ -336,19 +336,22 @@ pub fn build_and_run_window(
         (AppPage::Insights, "preferences-system-time-symbolic", "Insights"),
         (AppPage::Profile, "avatar-default-symbolic", "Profile"),
     ];
+    let nav_scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vexpand(true)
+        .build();
+    let nav_list_box = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
+    nav_scroll.set_child(Some(&nav_list_box));
     let nav_widgets: Rc<RefCell<Vec<(AppPage, NavWidgets)>>> = Rc::new(RefCell::new(Vec::new()));
     for &(page, icon, label) in nav_specs {
         let nw = make_nav_button(icon, label, init_scale);
         if page == start_page {
             nw.btn.add_css_class("nav-active");
         }
-        sidebar.append(&nw.btn);
+        nav_list_box.append(&nw.btn);
         nav_widgets.borrow_mut().push((page, nw));
     }
-
-    let side_spacer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    side_spacer.set_vexpand(true);
-    sidebar.append(&side_spacer);
+    sidebar.append(&nav_scroll);
 
     let bm_nw = make_nav_button("user-bookmarks-symbolic", "Bookmarks", init_scale);
     let arch_nw = make_nav_button("folder-symbolic", "Archive & Display", init_scale);
@@ -534,6 +537,7 @@ pub fn build_and_run_window(
     let on_apply_scope_slot: Rc<RefCell<Option<Rc<dyn Fn(DateScope)>>>> = Rc::new(RefCell::new(None));
     let on_open_thread_slot: Rc<RefCell<Option<Rc<dyn Fn(i64, Option<i32>)>>>> = Rc::new(RefCell::new(None));
     let on_scale_slot: Rc<RefCell<Option<Rc<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
+    let on_nav_slot: Rc<RefCell<Option<Rc<dyn Fn(AppPage)>>>> = Rc::new(RefCell::new(None));
 
     let scope_proxy: Rc<dyn Fn(DateScope)> = {
         let s = on_apply_scope_slot.clone();
@@ -555,6 +559,14 @@ pub fn build_and_run_window(
             }
         })
     };
+    let nav_proxy: Rc<dyn Fn(AppPage)> = {
+        let s = on_nav_slot.clone();
+        Rc::new(move |pg| {
+            if let Some(ref f) = *s.borrow() {
+                f(pg);
+            }
+        })
+    };
     let scale_proxy: Rc<dyn Fn(f64)> = {
         let s = on_scale_slot.clone();
         Rc::new(move |val| {
@@ -565,7 +577,7 @@ pub fn build_and_run_window(
     };
 
     let win_gtk: gtk4::Window = win.clone().upcast();
-    let feed_view = Rc::new(feed::FeedView::new(win_gtk.clone(), state.clone(), jd_proxy.clone(), ot_proxy.clone(), scope_proxy.clone()));
+    let feed_view = Rc::new(feed::FeedView::new(win_gtk.clone(), state.clone(), jd_proxy.clone(), ot_proxy.clone(), scope_proxy.clone(), nav_proxy.clone()));
     let search_view = search::SearchView::new(win_gtk.clone(), state.clone(), jd_proxy.clone(), ot_proxy.clone());
     let explore_view = explore::ExploreView::new(win_gtk.clone(), state.clone(), jd_proxy.clone());
     let reels_view = reels::ReelsView::new(state.clone(), jd_proxy.clone());
@@ -643,13 +655,13 @@ pub fn build_and_run_window(
             let compact = pref_compact || ac.get();
             if compact {
                 sb.add_css_class("sidebar-compact");
-                sb.set_width_request(theme::px(64, scale));
+                sb.set_width_request(theme::px(64, scale).min(78));
                 bt.set_visible(false);
                 br.set_halign(gtk4::Align::Center);
                 br.set_margin_start(0);
             } else {
                 sb.remove_css_class("sidebar-compact");
-                sb.set_width_request(theme::px(228, scale));
+                sb.set_width_request(theme::px(232, scale).min(272));
                 bt.set_visible(true);
                 br.set_halign(gtk4::Align::Start);
                 br.set_margin_start(8);
@@ -951,8 +963,8 @@ pub fn build_and_run_window(
             theme::apply_ui_scale(s);
             let ww = w_sc.width();
             if ww > 0 {
-                ac_sc.set(ww < theme::px(1140, s));
-                nt_sc.set(ww < theme::px(1020, s));
+                ac_sc.set(ww < theme::px(1240, s));
+                nt_sc.set(ww < theme::px(1080, s));
             }
             asl();
             fv.apply_scale(s);
@@ -1179,6 +1191,12 @@ pub fn build_and_run_window(
         *on_open_thread_slot.borrow_mut() = Some(Rc::new(move |tid: i64, day: Option<i32>| {
             sp(AppPage::Messages, false);
             mv.open_thread_by_id(tid, day);
+        }));
+    }
+    {
+        let sp = switch_page.clone();
+        *on_nav_slot.borrow_mut() = Some(Rc::new(move |pg: AppPage| {
+            sp(pg, false);
         }));
     }
 
@@ -1576,8 +1594,8 @@ pub fn build_and_run_window(
             let key = (ww, (s * 100.0).round() as i32);
             if ww > 0 && key != last_key.get() {
                 last_key.set(key);
-                let want_ac = ww < theme::px(1140, s);
-                let want_nt = ww < theme::px(1020, s);
+                let want_ac = ww < theme::px(1240, s);
+                let want_nt = ww < theme::px(1080, s);
                 let mut changed = false;
                 if want_ac != ac.get() {
                     ac.set(want_ac);
