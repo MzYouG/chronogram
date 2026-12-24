@@ -1,0 +1,29 @@
+[package]
+name = "chronogram"
+version = "0.1.0"
+edition = "2024"
+description = "Fast, low-memory Linux native Instagram archive viewer & Time Machine"
+
+[dependencies]
+gtk4 = { version = "0.11", features = ["v4_16"] }
+libadwaita = { version = "0.9", features = ["v1_6"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+rayon = "1.12"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+walkdir = "3.1"
+memchr = "2.8"
+lru = "0.19"
+sha1 = "0.11"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

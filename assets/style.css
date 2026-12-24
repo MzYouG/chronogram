@@ -1,0 +1,1014 @@
+/* Chronogram v2 — Apple-Inspired Native GTK4 Instagram Design System
+   GPU-Accelerated (GskVulkanRenderer / NGL) · Optical Typography · Zero Layout Animations
+   Motion tokens follow Emil Kowalski & Apple Designing Fluid Interfaces:
+     ease-out:    cubic-bezier(0.23, 1, 0.32, 1)
+     ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)
+     ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)
+   Hard rules: explicit transition properties only (no `all`), composite-only `transform`/`opacity`. */
+
+.ig-dark {
+  --bg-root: #000000;
+  --bg-sidebar: #09090b;
+  --bg-surface: rgba(14, 14, 18, 0.90);
+  --bg-card: #111116;
+  --bg-elevated: #191920;
+  --bg-input: #1b1b22;
+  --bg-hover: rgba(255, 255, 255, 0.065);
+  --bg-active: rgba(255, 255, 255, 0.11);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-top-edge: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1aa;
+  --text-muted: #6e6e7a;
+  --accent-blue: #0a84ff;
+  --accent-blue-hover: #2d96ff;
+  --accent-range: rgba(10, 132, 255, 0.24);
+  --accent-range-border: rgba(10, 132, 255, 0.65);
+  --accent-tm: #ff9f0a;
+  --accent-tm-bg: rgba(255, 159, 10, 0.14);
+  --accent-tm-solid: #1a1206;
+  --accent-tm-border: rgba(255, 159, 10, 0.42);
+  --accent-turbo: #32d7ee;
+  --accent-turbo-bg: rgba(50, 215, 238, 0.12);
+  --accent-turbo-border: rgba(50, 215, 238, 0.36);
+  --bubble-other: #222228;
+  --bubble-other-fg: #f5f5f7;
+  --pill-bg: #17171d;
+}
+
+.ig-light {
+  --bg-root: #f5f5f7;
+  --bg-sidebar: #ffffff;
+  --bg-surface: rgba(255, 255, 255, 0.90);
+  --bg-card: #ffffff;
+  --bg-elevated: #ececf1;
+  --bg-input: #ebebf0;
+  --bg-hover: rgba(0, 0, 0, 0.045);
+  --bg-active: rgba(0, 0, 0, 0.085);
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-top-edge: rgba(255, 255, 255, 0.85);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --text-primary: #111115;
+  --text-secondary: #585862;
+  --text-muted: #868692;
+  --accent-blue: #007aff;
+  --accent-blue-hover: #0066d6;
+  --accent-range: rgba(0, 122, 255, 0.16);
+  --accent-range-border: rgba(0, 122, 255, 0.55);
+  --accent-tm: #d97706;
+  --accent-tm-bg: rgba(217, 119, 6, 0.12);
+  --accent-tm-solid: #fff7e6;
+  --accent-tm-border: rgba(217, 119, 6, 0.42);
+  --accent-turbo: #0891b2;
+  --accent-turbo-bg: rgba(8, 145, 178, 0.10);
+  --accent-turbo-border: rgba(8, 145, 178, 0.35);
+  --bubble-other: #e9e9ee;
+  --bubble-other-fg: #111115;
+  --pill-bg: #ebebf0;
+}
+
+/* Base surfaces */
+window.chronogram-root,
+.chronogram-root,
+.ig-shell,
+.ig-main-area,
+.ig-content-stack,
+scrolledwindow,
+viewport,
+.ig-scroll-bg {
+  background-color: var(--bg-root);
+  color: var(--text-primary);
+}
+
+.ig-dark .ig-shell,
+.ig-dark .ig-main-area,
+.ig-dark .ig-content-stack,
+.ig-dark scrolledwindow,
+.ig-dark viewport,
+.ig-dark listview.ig-clean-list,
+.ig-dark gridview.ig-clean-grid {
+  background-color: #000000;
+  color: #f5f5f7;
+}
+
+.ig-light .ig-shell,
+.ig-light .ig-main-area,
+.ig-light .ig-content-stack,
+.ig-light scrolledwindow,
+.ig-light viewport,
+.ig-light listview.ig-clean-list,
+.ig-light gridview.ig-clean-grid {
+  background-color: #f5f5f7;
+  color: #111115;
+}
+
+/* Sidebar — clean translucent-weight navigation rail */
+.ig-sidebar {
+  background-color: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+  padding: 14px 10px 10px 10px;
+}
+
+.ig-dark .ig-sidebar { background-color: #08080a; }
+.ig-light .ig-sidebar { background-color: #ffffff; }
+
+.ig-wordmark {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.ig-brand-dot {
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 9px;
+  background-image: linear-gradient(135deg, #f09433 0%, #e6683c 25%, #dc2743 52%, #cc2366 76%, #833ab4 100%);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.mode-timemachine .ig-brand-dot {
+  background-image: linear-gradient(135deg, #ff9f0a 0%, #ff5e3a 55%, #bf5af2 100%);
+}
+
+/* Navigation buttons — crisp vector icon + label, instant pointer-down press */
+.nav-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 8px 11px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  box-shadow: none;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease,
+              color 140ms ease;
+}
+
+.nav-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.nav-btn:active {
+  transform: scale(0.97);
+}
+
+.nav-btn.nav-active {
+  background-color: var(--bg-active);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+/* Top Floating Chrome Bar */
+.ig-topbar {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 9px 16px;
+}
+
+.ig-dark .ig-topbar {
+  background-color: rgba(8, 8, 10, 0.96);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.ig-light .ig-topbar {
+  background-color: rgba(255, 255, 255, 0.96);
+  border-bottom-color: rgba(0, 0, 0, 0.08);
+}
+
+/* Optical Typography Hierarchy */
+.ig-view-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.heading {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.ig-subtitle {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  letter-spacing: 0em;
+}
+
+.ig-muted {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+
+.ig-dim {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.ig-pill {
+  background-color: var(--pill-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.005em;
+  color: var(--text-secondary);
+}
+
+/* Date Scope / Archive Calendar Pill */
+.scope-pill {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  box-shadow: none;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease,
+              border-color 140ms ease;
+}
+
+.scope-pill:hover {
+  border-color: var(--accent-blue);
+}
+
+.scope-pill:active {
+  transform: scale(0.97);
+}
+
+.scope-pill-active {
+  background-color: var(--accent-range);
+  border-color: var(--accent-range-border);
+  color: var(--accent-blue);
+}
+
+.scope-pill-tm {
+  background-color: var(--accent-tm-bg);
+  border-color: var(--accent-tm-border);
+  color: var(--accent-tm);
+}
+
+/* Mode switcher pills */
+.mode-toggle-gpu {
+  background-color: rgba(10, 132, 255, 0.14);
+  border: 1px solid rgba(10, 132, 255, 0.40);
+  border-radius: 999px;
+  color: var(--accent-blue);
+  font-weight: 700;
+  font-size: 11.5px;
+  padding: 5px 11px;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease;
+}
+
+.mode-toggle-turbo {
+  background-color: var(--accent-turbo-bg);
+  border: 1px solid var(--accent-turbo-border);
+  border-radius: 999px;
+  color: var(--accent-turbo);
+  font-weight: 700;
+  font-size: 11.5px;
+  padding: 5px 11px;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease;
+}
+
+.mode-toggle-tm {
+  background-color: var(--accent-tm-bg);
+  border: 1px solid var(--accent-tm-border);
+  border-radius: 999px;
+  color: var(--accent-tm);
+  font-weight: 700;
+  font-size: 11.5px;
+  padding: 5px 11px;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease;
+}
+
+.mode-toggle-gpu:active,
+.mode-toggle-turbo:active,
+.mode-toggle-tm:active {
+  transform: scale(0.96);
+}
+
+/* Temporal Scrubber Bar */
+.tm-bar {
+  background-color: var(--accent-tm-solid);
+  border-bottom: 1px solid var(--accent-tm-border);
+  padding: 7px 16px;
+}
+
+.tm-bar-range {
+  background-color: #0b1626;
+  border-bottom: 1px solid rgba(10, 132, 255, 0.45);
+  padding: 7px 16px;
+}
+
+.ig-light .tm-bar-range {
+  background-color: #e8f2ff;
+  border-bottom: 1px solid rgba(0, 122, 255, 0.35);
+}
+
+.tm-date-btn {
+  background-color: var(--bg-card);
+  border: 1px solid var(--accent-tm-border);
+  border-radius: 9px;
+  color: var(--accent-tm);
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 4px 12px;
+  font-variant-numeric: tabular-nums;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.tm-date-btn:active { transform: scale(0.97); }
+
+.tm-date-btn-range {
+  background-color: var(--bg-card);
+  border: 1px solid var(--accent-range-border);
+  border-radius: 9px;
+  color: var(--accent-blue);
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-chip {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.tm-step-btn {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  box-shadow: none;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 140ms ease,
+              background-color 140ms ease;
+}
+
+.tm-step-btn:hover { border-color: var(--border-strong); }
+.tm-step-btn:active { transform: scale(0.96); }
+
+/* Cards with subtle light-catching top edge */
+.ig-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-top-color: var(--border-top-edge);
+  border-radius: 14px;
+  padding: 14px;
+}
+
+.ig-dark .ig-card {
+  background-color: #101015;
+  border-color: rgba(255, 255, 255, 0.075);
+  border-top-color: rgba(255, 255, 255, 0.13);
+}
+
+.ig-light .ig-card {
+  background-color: #ffffff;
+  border-color: rgba(0, 0, 0, 0.07);
+}
+
+.mode-timemachine .ig-card-tm {
+  border-color: var(--accent-tm-border);
+}
+
+.ig-post-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-top-color: var(--border-top-edge);
+  border-radius: 16px;
+  padding: 0;
+}
+
+.ig-stat-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-top-color: var(--border-top-edge);
+  border-radius: 14px;
+  padding: 13px 16px;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 160ms ease;
+}
+
+.ig-stat-card:hover {
+  border-color: var(--border-strong);
+}
+
+.ig-stat-val {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.ig-stat-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+/* Status / Telemetry Bar */
+.ig-statusbar {
+  background-color: var(--bg-sidebar);
+  border-top: 1px solid var(--border-subtle);
+  padding: 4px 14px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+/* Buttons, Inputs & Filter Chips */
+.ig-search {
+  background-color: var(--bg-input);
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: var(--text-primary);
+  padding: 2px 8px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ig-search:focus-within {
+  border-color: var(--accent-blue);
+}
+
+.chip-btn {
+  background-color: var(--pill-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  box-shadow: none;
+  transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease,
+              border-color 140ms ease,
+              color 140ms ease;
+}
+
+.chip-btn:hover {
+  background-color: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.chip-btn:active {
+  transform: scale(0.96);
+}
+
+.chip-btn.chip-active {
+  background-color: var(--text-primary);
+  color: var(--bg-root);
+  border-color: var(--text-primary);
+}
+
+.ig-dark .chip-btn {
+  background-color: #191920;
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #b4b4c0;
+}
+
+.ig-dark .chip-btn.chip-active {
+  background-color: #f5f5f7;
+  color: #000000;
+  border-color: #f5f5f7;
+}
+
+.ig-light .chip-btn {
+  background-color: #ececf1;
+  border-color: rgba(0, 0, 0, 0.08);
+  color: #484852;
+}
+
+.ig-light .chip-btn.chip-active {
+  background-color: #111115;
+  color: #ffffff;
+  border-color: #111115;
+}
+
+.ig-primary-btn {
+  background-color: var(--accent-blue);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: -0.005em;
+  box-shadow: none;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease;
+}
+
+.ig-primary-btn:hover { background-color: var(--accent-blue-hover); }
+.ig-primary-btn:active { transform: scale(0.97); }
+
+.ig-secondary-btn {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 6px 11px;
+  font-weight: 600;
+  font-size: 12px;
+  box-shadow: none;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease,
+              border-color 140ms ease;
+}
+
+.ig-dark .ig-secondary-btn {
+  background-color: #1a1a22;
+  border-color: rgba(255, 255, 255, 0.10);
+  color: #f0f0f5;
+}
+
+.ig-light .ig-secondary-btn {
+  background-color: #ececf1;
+  border-color: rgba(0, 0, 0, 0.08);
+  color: #18181f;
+}
+
+.ig-secondary-btn:hover {
+  background-color: var(--bg-active);
+  border-color: var(--border-strong);
+}
+
+.ig-secondary-btn:active { transform: scale(0.97); }
+
+/* Story Rings with subtle hover lift (GPU transform only!) */
+.story-ring-outer {
+  padding: 2.5px;
+  border-radius: 999px;
+  background-image: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+}
+
+.story-ring-tm {
+  padding: 2.5px;
+  border-radius: 999px;
+  background-image: linear-gradient(135deg, #ff9f0a 0%, #ff453a 100%);
+}
+
+.story-ring-inner {
+  padding: 2px;
+  border-radius: 999px;
+  background-color: var(--bg-root);
+}
+
+.story-avatar-round {
+  border-radius: 999px;
+}
+
+.story-ring-btn {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 4px 5px;
+  border-radius: 12px;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 140ms ease;
+}
+
+.story-ring-btn:hover {
+  background-color: var(--bg-hover);
+  transform: scale(1.04);
+}
+
+.story-ring-btn:active {
+  transform: scale(0.95);
+}
+
+.story-ring-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* Avatar Color Palette (zero per-row CssProvider allocation!) */
+.avatar-circle {
+  border-radius: 999px;
+  font-weight: 800;
+  color: #ffffff;
+}
+.av-c0 { background-color: #e1306c; }
+.av-c1 { background-color: #833ab4; }
+.av-c2 { background-color: #405de6; }
+.av-c3 { background-color: #f77737; }
+.av-c4 { background-color: #0a84ff; }
+.av-c5 { background-color: #30d158; }
+.av-c6 { background-color: #ff375f; }
+.av-c7 { background-color: #5e5ce6; }
+.av-c8 { background-color: #ff9f0a; }
+.av-c9 { background-color: #64d2ff; }
+.av-c10 { background-color: #ff453a; }
+.av-c11 { background-color: #bf5af2; }
+.av-sz-sm { font-size: 11px; }
+.av-sz-md { font-size: 15px; }
+.av-sz-lg { font-size: 22px; }
+.av-sz-xl { font-size: 38px; }
+
+/* Explore Media Tiles */
+.media-tile {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0;
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 140ms ease;
+}
+
+.media-tile:hover {
+  border-color: var(--border-strong);
+}
+
+.media-tile:active {
+  transform: scale(0.975);
+}
+
+.media-badge {
+  background-color: rgba(0, 0, 0, 0.72);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-badge-vault {
+  background-color: rgba(255, 159, 10, 0.92);
+  color: #000000;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+/* Instagram Archive Calendar (thumbnails inside day cells + interval highlight!) */
+.arch-cal-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 14px;
+}
+
+.arch-day-cell {
+  min-width: 58px;
+  min-height: 70px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  padding: 0;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 140ms ease;
+}
+
+.arch-day-cell:hover { border-color: var(--border-strong); }
+.arch-day-cell:active { transform: scale(0.95); }
+
+.arch-day-empty {
+  background-color: transparent;
+  border-color: rgba(128, 128, 140, 0.14);
+}
+
+.arch-day-dm {
+  background-color: rgba(255, 159, 10, 0.12);
+  border-color: rgba(255, 159, 10, 0.28);
+}
+
+.arch-day-heavy {
+  background-color: rgba(255, 159, 10, 0.28);
+  border-color: rgba(255, 159, 10, 0.56);
+}
+
+.arch-day-in-range {
+  background-color: var(--accent-range);
+  border-color: var(--accent-range-border);
+}
+
+.arch-day-endpoint {
+  border: 2px solid var(--accent-blue);
+  background-color: rgba(10, 132, 255, 0.34);
+}
+
+.arch-day-num-badge {
+  background-color: rgba(0, 0, 0, 0.58);
+  color: #ffffff;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.arch-day-num-light {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.arch-day-meta {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--accent-tm);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-day-btn {
+  padding: 4px;
+  min-width: 34px;
+  min-height: 30px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 120ms ease;
+}
+
+.calendar-day-btn:active { transform: scale(0.94); }
+.calendar-day-active {
+  background-color: rgba(255, 159, 10, 0.22);
+  border-color: rgba(255, 159, 10, 0.38);
+  font-weight: 700;
+}
+.calendar-day-heavy {
+  background-color: rgba(255, 159, 10, 0.52);
+  border-color: rgba(255, 159, 10, 0.85);
+  font-weight: 800;
+  color: #000000;
+}
+.calendar-day-in-range {
+  background-color: var(--accent-range);
+  border-color: var(--accent-range-border);
+  font-weight: 700;
+}
+.calendar-day-selected {
+  background-color: var(--accent-blue);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+/* Direct Messages */
+.dm-pane-list {
+  background-color: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.dm-search-section {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 6px 14px 2px 14px;
+}
+
+.dm-thread-row {
+  padding: 9px 12px;
+  border-radius: 11px;
+  margin: 1px 6px;
+  transition: background-color 120ms ease;
+}
+
+.dm-thread-row:hover { background-color: var(--bg-hover); }
+
+.dm-hit-row {
+  padding: 8px 12px;
+  border-radius: 10px;
+  margin: 2px 6px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 120ms ease;
+}
+
+.dm-hit-row:hover { border-color: var(--accent-blue); }
+.dm-hit-row:active { transform: scale(0.985); }
+
+.dm-chat-header {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px 16px;
+}
+
+.dm-drawer {
+  background-color: var(--bg-sidebar);
+  border-left: 1px solid var(--border-subtle);
+  padding: 14px;
+}
+
+.dm-bubble-me {
+  background-image: linear-gradient(135deg, #0a84ff 0%, #5e5ce6 55%, #bf5af2 100%);
+  color: #ffffff;
+  border-radius: 19px 19px 5px 19px;
+  padding: 8px 13px;
+}
+
+.mode-turbo .dm-bubble-me {
+  background-image: none;
+  background-color: #0a84ff;
+}
+
+.dm-bubble-other {
+  background-color: var(--bubble-other);
+  color: var(--bubble-other-fg);
+  border-radius: 19px 19px 19px 5px;
+  padding: 8px 13px;
+}
+
+.dm-bubble-highlight {
+  border: 2px solid #ff9f0a;
+}
+
+.dm-share-card {
+  background-color: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.ig-light .dm-bubble-other .dm-share-card {
+  background-color: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.10);
+}
+
+.dm-reaction-pill {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.dm-date-sep {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 6px 12px;
+}
+
+.dm-audio-card {
+  background-color: rgba(0, 0, 0, 0.20);
+  border-radius: 14px;
+  padding: 6px 10px;
+}
+
+.dm-system-pill {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  padding: 4px 10px;
+}
+
+/* Badges */
+.badge-archived {
+  background-color: rgba(191, 90, 242, 0.18);
+  color: #d29eff;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.badge-story {
+  background-color: rgba(255, 55, 95, 0.18);
+  color: #ff6b8b;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.badge-post {
+  background-color: rgba(10, 132, 255, 0.18);
+  color: #5eb0ff;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.badge-dm {
+  background-color: rgba(48, 209, 88, 0.16);
+  color: #5de37d;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.badge-amber {
+  background-color: rgba(255, 159, 10, 0.18);
+  color: #ffb84d;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ig-light .badge-archived { color: #7e22ce; }
+.ig-light .badge-story { color: #be123c; }
+.ig-light .badge-post { color: #0369a1; }
+.ig-light .badge-dm { color: #15803d; }
+.ig-light .badge-amber { color: #b45309; }
+
+/* ListView / GridView cleanup */
+listview.ig-clean-list,
+gridview.ig-clean-grid {
+  background: transparent;
+}
+listview.ig-clean-list > row,
+listview.ig-clean-list > row:hover,
+listview.ig-clean-list > row:selected,
+gridview.ig-clean-grid > child,
+gridview.ig-clean-grid > child:selected {
+  background: transparent;
+  padding: 0;
+}
+
+/* Lightbox / Story Viewer / Reels */
+.lightbox-bg {
+  background-color: rgba(5, 5, 7, 0.97);
+  color: #f5f5f7;
+}
+.reels-stage {
+  background-color: #050507;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+}
+
+/* Profile */
+.profile-stat-num {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.profile-handle {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+/* Turbo Low-Power mode: kill decorative transitions so older laptops feel instant */
+.mode-turbo * {
+  transition-duration: 0ms;
+}
+.mode-turbo .nav-btn:active,
+.mode-turbo .chip-btn:active,
+.mode-turbo .ig-primary-btn:active,
+.mode-turbo .ig-secondary-btn:active {
+  transform: none;
+}
+
+/* Reduced Motion Accessibility */
+.mode-reduced * {
+  transition-property: opacity, background-color, border-color, color;
+  transition-duration: 110ms;
+}
+.mode-reduced .story-ring-btn:hover,
+.mode-reduced .nav-btn:active,
+.mode-reduced .chip-btn:active,
+.mode-reduced .media-tile:active {
+  transform: none;
+}
