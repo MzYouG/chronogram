@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 pub struct ProfileView {
     pub root: gtk4::ScrolledWindow,
+    clamp: libadwaita::Clamp,
     content: gtk4::Box,
     parent: gtk4::Window,
     state: Rc<RefCell<AppState>>,
@@ -29,15 +30,19 @@ impl ProfileView {
             .vexpand(true)
             .build();
         let content = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
-        content.set_margin_start(28);
-        content.set_margin_end(28);
+        content.set_margin_start(24);
+        content.set_margin_end(24);
         content.set_margin_top(20);
         content.set_margin_bottom(28);
-        content.set_halign(gtk4::Align::Center);
-        content.set_width_request(860);
-        sc.set_child(Some(&content));
+        let clamp = libadwaita::Clamp::builder()
+            .maximum_size(crate::ui::theme::px(880, state.borrow().ui_scale))
+            .tightening_threshold(560)
+            .child(&content)
+            .build();
+        sc.set_child(Some(&clamp));
         Rc::new(Self {
             root: sc,
+            clamp,
             content,
             parent,
             state,
@@ -45,6 +50,10 @@ impl ProfileView {
             on_jump_day,
             on_apply_scope,
         })
+    }
+
+    pub fn apply_scale(&self, scale: f64) {
+        self.clamp.set_maximum_size(crate::ui::theme::px(880, scale));
     }
 
     pub fn refresh(self: &Rc<Self>) {

@@ -289,6 +289,192 @@ pub struct StorageBucket {
     pub bytes: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchMatchKind {
+    #[default]
+    Exact,
+    Phrase,
+    Prefix,
+    Fuzzy,
+    Operator,
+}
+
+impl SearchMatchKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SearchMatchKind::Exact => "exact",
+            SearchMatchKind::Phrase => "phrase",
+            SearchMatchKind::Prefix => "prefix",
+            SearchMatchKind::Fuzzy => "fuzzy",
+            SearchMatchKind::Operator => "filter",
+        }
+    }
+
+    pub fn rank(self) -> u8 {
+        match self {
+            SearchMatchKind::Phrase => 5,
+            SearchMatchKind::Exact => 4,
+            SearchMatchKind::Prefix => 3,
+            SearchMatchKind::Fuzzy => 2,
+            SearchMatchKind::Operator => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchFuzzyMode {
+    Strict,
+    #[default]
+    Hybrid,
+    Fuzzy,
+}
+
+impl SearchFuzzyMode {
+    pub fn from_key(s: &str) -> Self {
+        match s {
+            "strict" => SearchFuzzyMode::Strict,
+            "fuzzy" => SearchFuzzyMode::Fuzzy,
+            _ => SearchFuzzyMode::Hybrid,
+        }
+    }
+
+    pub fn as_key(self) -> &'static str {
+        match self {
+            SearchFuzzyMode::Strict => "strict",
+            SearchFuzzyMode::Hybrid => "hybrid",
+            SearchFuzzyMode::Fuzzy => "fuzzy",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchSort {
+    #[default]
+    Relevance,
+    Newest,
+    Oldest,
+    Timeline,
+    Sender,
+}
+
+impl SearchSort {
+    pub fn from_key(s: &str) -> Self {
+        match s {
+            "newest" => SearchSort::Newest,
+            "oldest" => SearchSort::Oldest,
+            "timeline" => SearchSort::Timeline,
+            "sender" => SearchSort::Sender,
+            _ => SearchSort::Relevance,
+        }
+    }
+
+    pub fn as_key(self) -> &'static str {
+        match self {
+            SearchSort::Relevance => "relevance",
+            SearchSort::Newest => "newest",
+            SearchSort::Oldest => "oldest",
+            SearchSort::Timeline => "timeline",
+            SearchSort::Sender => "sender",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TimeOfDayFilter {
+    #[default]
+    Any,
+    Night,     // 00..=05
+    Morning,   // 06..=11
+    Afternoon, // 12..=17
+    Evening,   // 18..=23
+}
+
+impl TimeOfDayFilter {
+    pub fn hour_bounds(self) -> Option<(i32, i32)> {
+        match self {
+            TimeOfDayFilter::Any => None,
+            TimeOfDayFilter::Night => Some((0, 5)),
+            TimeOfDayFilter::Morning => Some((6, 11)),
+            TimeOfDayFilter::Afternoon => Some((12, 17)),
+            TimeOfDayFilter::Evening => Some((18, 23)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DirectionFilter {
+    #[default]
+    All,
+    Sent,
+    Received,
+}
+
+#[derive(Debug, Clone)]
+pub struct SearchFilter {
+    pub scope: String,
+    pub exact_day: Option<i32>,
+    pub day_from: Option<i32>,
+    pub day_to: Option<i32>,
+    pub sender: String,
+    pub thread_query: String,
+    pub direction: DirectionFilter,
+    pub msg_kind: String, // "", "text", "media", "photo", "video", "audio", "share", "call"
+    pub has_media: bool,
+    pub has_audio: bool,
+    pub has_link: bool,
+    pub has_reaction: bool,
+    pub bookmarked_only: bool,
+    pub min_len: usize,
+    pub time_of_day: TimeOfDayFilter,
+    pub fuzzy_mode: SearchFuzzyMode,
+    pub sort: SearchSort,
+    pub limit: i64,
+}
+
+impl Default for SearchFilter {
+    fn default() -> Self {
+        Self {
+            scope: "all".into(),
+            exact_day: None,
+            day_from: None,
+            day_to: None,
+            sender: String::new(),
+            thread_query: String::new(),
+            direction: DirectionFilter::All,
+            msg_kind: String::new(),
+            has_media: false,
+            has_audio: false,
+            has_link: false,
+            has_reaction: false,
+            bookmarked_only: false,
+            min_len: 0,
+            time_of_day: TimeOfDayFilter::Any,
+            fuzzy_mode: SearchFuzzyMode::Hybrid,
+            sort: SearchSort::Relevance,
+            limit: 200,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SearchTimelineBucket {
+    pub label: String,
+    pub day_from: i32,
+    pub day_to: i32,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SearchResponse {
+    pub results: Vec<SearchResult>,
+    pub total_estimated: usize,
+    pub elapsed_ms: f64,
+    pub fuzzy_expansions: Vec<(String, String)>,
+    pub active_filter_chips: Vec<String>,
+    pub timeline: Vec<SearchTimelineBucket>,
+    pub used_fuzzy_fallback: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SearchResult {
     pub entity_type: String,
@@ -301,6 +487,13 @@ pub struct SearchResult {
     pub url: String,
     pub ts_sec: i64,
     pub day_int: i32,
+    pub score: f32,
+    pub match_kind: SearchMatchKind,
+    pub matched_terms: Vec<String>,
+    pub is_me: bool,
+    pub msg_kind: String,
+    #[allow(dead_code)]
+    pub hour_of_day: i32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -445,6 +638,9 @@ pub struct DmContentHit {
     pub msg_kind: String,
     pub ts_sec: i64,
     pub day_int: i32,
+    pub score: f32,
+    pub match_kind: SearchMatchKind,
+    pub matched_terms: Vec<String>,
 }
 
 #[allow(dead_code)]

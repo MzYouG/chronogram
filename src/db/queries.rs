@@ -1125,26 +1125,13 @@ pub fn load_connections_summary_counts(conn: &Connection) -> HashMap<&'static st
     m
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn sanitize_fts_query(raw: &str) -> String {
-    let tokens: Vec<String> = raw
-        .split_whitespace()
-        .filter_map(|tok| {
-            let cleaned: String = tok
-                .chars()
-                .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '\'' || *c == '@')
-                .collect();
-            if cleaned.is_empty() {
-                None
-            } else {
-                // Quote literal and allow prefix matching
-                Some(format!("\"{}\"*", cleaned.replace('"', "")))
-            }
-        })
-        .collect();
-    tokens.join(" AND ")
+    let pq = crate::db::search_engine::parse_query(raw);
+    crate::db::search_engine::build_fts_match(&pq.terms, &pq.phrases, false)
 }
 
-/// Blazing-fast FTS5 unified search across messages, posts/stories, and activity.
+/// Blazing-fast hybrid FTS5 + fuzzy search wrapper keeping legacy callers compatible.
 pub fn global_search(
     conn: &Connection,
     archive_root: &str,
@@ -1154,227 +1141,16 @@ pub fn global_search(
     day_to: Option<i32>,
     limit: i64,
 ) -> (Vec<SearchResult>, std::time::Duration) {
-    let t0 = std::time::Instant::now();
-    let fts = sanitize_fts_query(query);
-    let mut results = Vec::new();
-    let q_trim = query.trim();
-    if q_trim.is_empty() {
-        return (results, t0.elapsed());
-    }
-
-    let add_day_cond = |conds: &mut Vec<String>, vals: &mut Vec<rusqlite::types::Value>, col: &str| {
-        if let Some(df) = day_from {
-            conds.push(format!("{col} >= ?"));
-            vals.push(df.into());
-        }
-        if let Some(dt) = day_to {
-            conds.push(format!("{col} > 0 AND {col} <= ?"));
-            vals.push(dt.into());
-        }
+    let filter = SearchFilter {
+        scope: scope.to_string(),
+        day_from,
+        day_to,
+        limit,
+        ..Default::default()
     };
-
-    if (scope == "all" || scope == "messages") && !fts.is_empty() {
-        let mut conds = vec!["messages_fts MATCH ?".to_string()];
-        let mut vals: Vec<rusqlite::types::Value> = vec![fts.clone().into()];
-        add_day_cond(&mut conds, &mut vals, "m.day_int");
-        vals.push(limit.into());
-        let sql = format!(
-            "SELECT m.id, m.thread_id, t.title, m.sender, m.text, m.share_title, m.media_path, m.share_url, m.ts_sec, m.day_int
-             FROM messages_fts
-             JOIN messages m ON m.id = messages_fts.rowid
-             JOIN threads t ON t.id = m.thread_id
-             WHERE {}
-             ORDER BY m.ts_sec DESC
-             LIMIT ?",
-            conds.join(" AND ")
-        );
-        if let Ok(mut stmt) = conn.prepare(&sql)
-            && let Ok(rows) = stmt.query_map(params_from_iter(vals), |r| {
-                let txt: String = r.get(4)?;
-                let st: String = r.get(5)?;
-                let rel: String = r.get(6)?;
-                Ok(SearchResult {
-                    entity_type: "message".into(),
-                    entity_id: r.get(0)?,
-                    thread_id: r.get(1)?,
-                    title: r.get(2)?,
-                    subtitle: r.get(3)?,
-                    snippet: if !txt.is_empty() { txt } else { st },
-                    media_path: resolve_abs(archive_root, &rel),
-                    url: r.get(7)?,
-                    ts_sec: r.get(8)?,
-                    day_int: r.get(9)?,
-                })
-            })
-        {
-            results.extend(rows.flatten());
-        }
-    }
-
-    if (scope == "all" || scope == "posts") && !fts.is_empty() {
-        let mut conds = vec!["posts_fts MATCH ?".to_string()];
-        let mut vals: Vec<rusqlite::types::Value> = vec![fts.clone().into()];
-        add_day_cond(&mut conds, &mut vals, "p.day_int");
-        vals.push((limit / 2).max(20).into());
-        let sql = format!(
-            "SELECT p.id, p.post_kind, p.title, p.caption, p.owner_username, p.media_paths, p.url, p.ts_sec, p.day_int
-             FROM posts_fts
-             JOIN posts p ON p.id = posts_fts.rowid
-             WHERE {}
-             ORDER BY p.ts_sec DESC
-             LIMIT ?",
-            conds.join(" AND ")
-        );
-        if let Ok(mut stmt) = conn.prepare(&sql)
-            && let Ok(rows) = stmt.query_map(params_from_iter(vals), |r| {
-                let mp: String = r.get(5)?;
-                let first = mp.split('\n').next().unwrap_or("");
-                let title: String = r.get(2)?;
-                let kind: String = r.get(1)?;
-                Ok(SearchResult {
-                    entity_type: "post".into(),
-                    entity_id: r.get(0)?,
-                    thread_id: 0,
-                    title: if !title.is_empty() { title } else { format!("Post ({kind})") },
-                    subtitle: r.get(4)?,
-                    snippet: r.get(3)?,
-                    media_path: resolve_abs(archive_root, first),
-                    url: r.get(6)?,
-                    ts_sec: r.get(7)?,
-                    day_int: r.get(8)?,
-                })
-            })
-        {
-            results.extend(rows.flatten());
-        }
-    }
-
-    if (scope == "all" || scope == "activity") && !fts.is_empty() {
-        let mut conds = vec!["activity_fts MATCH ?".to_string()];
-        let mut vals: Vec<rusqlite::types::Value> = vec![fts.clone().into()];
-        add_day_cond(&mut conds, &mut vals, "a.day_int");
-        vals.push((limit / 2).max(30).into());
-        let sql = format!(
-            "SELECT a.id, a.kind, a.actor, a.title, a.body, a.media_path, a.url, a.ts_sec, a.day_int
-             FROM activity_fts
-             JOIN activity a ON a.id = activity_fts.rowid
-             WHERE {}
-             ORDER BY a.ts_sec DESC
-             LIMIT ?",
-            conds.join(" AND ")
-        );
-        if let Ok(mut stmt) = conn.prepare(&sql)
-            && let Ok(rows) = stmt.query_map(params_from_iter(vals), |r| {
-                let rel: String = r.get(5)?;
-                let k: String = r.get(1)?;
-                let t: String = r.get(3)?;
-                Ok(SearchResult {
-                    entity_type: "activity".into(),
-                    entity_id: r.get(0)?,
-                    thread_id: 0,
-                    title: if !t.is_empty() { t } else { k.replace('_', " ") },
-                    subtitle: r.get(2)?,
-                    snippet: r.get(4)?,
-                    media_path: resolve_abs(archive_root, &rel),
-                    url: r.get(6)?,
-                    ts_sec: r.get(7)?,
-                    day_int: r.get(8)?,
-                })
-            })
-        {
-            results.extend(rows.flatten());
-        }
-    }
-
-    if scope == "all" || scope == "stories" {
-        let like = format!("%{q_trim}%");
-        let mut conds = vec!["(s.title LIKE ? OR s.caption LIKE ? OR s.music_genre LIKE ?)".to_string()];
-        let mut vals: Vec<rusqlite::types::Value> = vec![like.clone().into(), like.clone().into(), like.into()];
-        add_day_cond(&mut conds, &mut vals, "s.day_int");
-        vals.push(40.into());
-        let sql = format!(
-            "SELECT s.id, s.title, s.caption, s.media_rel_path, s.reactions_count, s.ts_sec, s.day_int
-             FROM stories s WHERE {} ORDER BY s.ts_sec DESC LIMIT ?",
-            conds.join(" AND ")
-        );
-        if let Ok(mut stmt) = conn.prepare(&sql)
-            && let Ok(rows) = stmt.query_map(params_from_iter(vals), |r| {
-                let rel: String = r.get(3)?;
-                let rx: i32 = r.get(4)?;
-                Ok(SearchResult {
-                    entity_type: "story".into(),
-                    entity_id: r.get(0)?,
-                    thread_id: 0,
-                    title: r.get(1)?,
-                    subtitle: format!("Story · {rx} reactions"),
-                    snippet: r.get(2)?,
-                    media_path: resolve_abs(archive_root, &rel),
-                    url: String::new(),
-                    ts_sec: r.get(5)?,
-                    day_int: r.get(6)?,
-                })
-            })
-        {
-            results.extend(rows.flatten());
-        }
-    }
-
-    if scope == "all" || scope == "connections" {
-        let like = format!("%{q_trim}%");
-        let sql = "SELECT id, list_kind, username, display_name, url, ts_sec, day_int
-                   FROM connections WHERE username_norm LIKE LOWER(?1) OR LOWER(display_name) LIKE LOWER(?1)
-                   ORDER BY ts_sec DESC LIMIT 40";
-        if let Ok(mut stmt) = conn.prepare(sql)
-            && let Ok(rows) = stmt.query_map(params![like], |r| {
-                Ok(SearchResult {
-                    entity_type: "connection".into(),
-                    entity_id: r.get(0)?,
-                    thread_id: 0,
-                    title: format!("@{}", r.get::<_, String>(2)?),
-                    subtitle: r.get::<_, String>(1)?.replace('_', " "),
-                    snippet: r.get(3)?,
-                    media_path: String::new(),
-                    url: r.get(4)?,
-                    ts_sec: r.get(5)?,
-                    day_int: r.get(6)?,
-                })
-            })
-        {
-            results.extend(rows.flatten());
-        }
-    }
-
-    if scope == "media" {
-        let (items, _) = load_media_page(
-            conn,
-            archive_root,
-            MediaFilter::All,
-            q_trim,
-            None,
-            day_to,
-            None,
-            limit,
-            0,
-        );
-        for m in items {
-            results.push(SearchResult {
-                entity_type: "media".into(),
-                entity_id: m.id,
-                thread_id: 0,
-                title: m.basename,
-                subtitle: format!("{} · {}", m.source_cat, m.media_kind),
-                snippet: if !m.caption.is_empty() { m.caption } else { m.rel_path },
-                media_path: m.abs_path,
-                url: String::new(),
-                ts_sec: m.ts_sec,
-                day_int: m.day_int,
-            });
-        }
-    }
-
-    results.sort_by(|a, b| b.ts_sec.cmp(&a.ts_sec));
-    results.truncate(limit as usize);
-    (results, t0.elapsed())
+    let resp = crate::db::search_engine::hybrid_search(conn, archive_root, query, &filter);
+    let dur = std::time::Duration::from_secs_f64((resp.elapsed_ms / 1000.0).max(0.0));
+    (resp.results, dur)
 }
 
 pub fn build_time_machine_snapshot(
@@ -1850,71 +1626,25 @@ pub fn load_indexed_file_summary(conn: &Connection) -> Vec<(String, i64, i64)> {
 // DateScope (Full History + Interval Range + SingleDay + AsOf) & IG Extras
 // =========================================================================
 
+#[allow(dead_code)]
 pub fn search_dm_content(
     conn: &Connection,
     query: &str,
     scope: DateScope,
     limit: i64,
 ) -> (Vec<DmContentHit>, std::time::Duration) {
-    let t0 = std::time::Instant::now();
-    let fts = sanitize_fts_query(query);
-    if fts.is_empty() {
-        return (Vec::new(), t0.elapsed());
-    }
-    let (exact, d_from, d_to) = scope.bounds();
-    let mut conds = vec!["messages_fts MATCH ?".to_string()];
-    let mut vals: Vec<rusqlite::types::Value> = vec![fts.into()];
-    if let Some(d) = exact {
-        conds.push("m.day_int = ?".into());
-        vals.push(d.into());
-    } else {
-        if let Some(df) = d_from {
-            conds.push("m.day_int >= ?".into());
-            vals.push(df.into());
-        }
-        if let Some(dt) = d_to {
-            conds.push("m.day_int > 0 AND m.day_int <= ?".into());
-            vals.push(dt.into());
-        }
-    }
-    vals.push(limit.into());
-    let sql = format!(
-        "SELECT m.id, m.thread_id, t.title, m.sender, m.is_me, m.text, m.share_title, m.msg_kind, m.ts_sec, m.day_int
-         FROM messages_fts
-         JOIN messages m ON m.id = messages_fts.rowid
-         JOIN threads t ON t.id = m.thread_id
-         WHERE {}
-         ORDER BY m.ts_sec DESC
-         LIMIT ?",
-        conds.join(" AND ")
+    let (hits, _, ms) = crate::db::search_engine::search_dm_unified(
+        conn,
+        query,
+        scope,
+        SearchFuzzyMode::Hybrid,
+        &SearchFilter::default(),
+        limit,
     );
-    let hits = conn
-        .prepare(&sql)
-        .ok()
-        .and_then(|mut s| {
-            s.query_map(params_from_iter(vals), |r| {
-                let txt: String = r.get(5)?;
-                let st: String = r.get(6)?;
-                let snippet = if !txt.is_empty() { txt } else { st };
-                Ok(DmContentHit {
-                    msg_id: r.get(0)?,
-                    thread_id: r.get(1)?,
-                    thread_title: r.get(2)?,
-                    sender: r.get(3)?,
-                    is_me: r.get::<_, i64>(4)? != 0,
-                    snippet,
-                    msg_kind: r.get(7)?,
-                    ts_sec: r.get(8)?,
-                    day_int: r.get(9)?,
-                })
-            })
-            .ok()
-            .map(|it| it.flatten().collect())
-        })
-        .unwrap_or_default();
-    (hits, t0.elapsed())
+    (hits, std::time::Duration::from_secs_f64((ms / 1000.0).max(0.0)))
 }
 
+#[allow(dead_code)]
 pub fn search_in_thread_ids(
     conn: &Connection,
     thread_id: i64,
@@ -1922,44 +1652,14 @@ pub fn search_in_thread_ids(
     scope: DateScope,
     limit: i64,
 ) -> Vec<(i64, i64)> {
-    let fts = sanitize_fts_query(query);
-    if fts.is_empty() {
-        return Vec::new();
-    }
-    let (exact, d_from, d_to) = scope.bounds();
-    let mut conds = vec!["messages_fts MATCH ?".to_string(), "m.thread_id = ?".to_string()];
-    let mut vals: Vec<rusqlite::types::Value> = vec![fts.into(), thread_id.into()];
-    if let Some(d) = exact {
-        conds.push("m.day_int = ?".into());
-        vals.push(d.into());
-    } else {
-        if let Some(df) = d_from {
-            conds.push("m.day_int >= ?".into());
-            vals.push(df.into());
-        }
-        if let Some(dt) = d_to {
-            conds.push("m.day_int > 0 AND m.day_int <= ?".into());
-            vals.push(dt.into());
-        }
-    }
-    vals.push(limit.into());
-    let sql = format!(
-        "SELECT m.id, m.ts_sec
-         FROM messages_fts
-         JOIN messages m ON m.id = messages_fts.rowid
-         WHERE {}
-         ORDER BY m.ts_sec DESC, m.id DESC
-         LIMIT ?",
-        conds.join(" AND ")
-    );
-    conn.prepare(&sql)
-        .ok()
-        .and_then(|mut s| {
-            s.query_map(params_from_iter(vals), |r| Ok((r.get(0)?, r.get(1)?)))
-                .ok()
-                .map(|it| it.flatten().collect())
-        })
-        .unwrap_or_default()
+    crate::db::search_engine::search_in_thread_hybrid(
+        conn,
+        thread_id,
+        query,
+        scope,
+        SearchFuzzyMode::Hybrid,
+        limit,
+    )
 }
 
 /// Load a chronological window centered around `(target_msg_id, target_ts_sec)` so clicking
@@ -2813,6 +2513,91 @@ pub fn load_threads_scoped(
             .map(|it| it.flatten().collect())
         })
         .unwrap_or_default();
+
+    // Fuzzy fallback for conversation titles/participants when exact LIKE yields few results
+    if !q.is_empty() && threads.len() < 8 {
+        let mut f_conds: Vec<String> = Vec::new();
+        let mut f_vals: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(cat) = category
+            && cat != "all"
+        {
+            f_conds.push("t.category = ?".into());
+            f_vals.push(cat.to_string().into());
+        }
+        if only_media {
+            f_conds.push("t.media_count > 0".into());
+        }
+        if only_audio {
+            f_conds.push("t.audio_count > 0".into());
+        }
+        if only_groups {
+            f_conds.push("t.is_group = 1".into());
+        }
+        let f_where = if f_conds.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", f_conds.join(" AND "))
+        };
+        let f_sql = format!(
+            "SELECT t.id, t.folder_key, t.category, t.title, t.is_group, t.participants_json,
+                    t.message_count, t.media_count, t.audio_count, t.link_count,
+                    t.first_ts, t.last_ts, t.first_day, t.last_day, t.last_preview, t.last_sender,
+                    COALESCE(tt.is_pinned, 0)
+             FROM threads t
+             LEFT JOIN thread_tags tt ON tt.thread_id = t.id
+             {f_where}
+             ORDER BY t.message_count DESC
+             LIMIT 1200"
+        );
+        let existing_ids: std::collections::HashSet<i64> = threads.iter().map(|t| t.id).collect();
+        let mut scored: Vec<(f32, ThreadSummary)> = conn
+            .prepare(&f_sql)
+            .ok()
+            .and_then(|mut s| {
+                s.query_map(params_from_iter(f_vals), |r| {
+                    let pjson: String = r.get(5)?;
+                    Ok(ThreadSummary {
+                        id: r.get(0)?,
+                        folder_key: r.get(1)?,
+                        category: r.get(2)?,
+                        title: r.get(3)?,
+                        is_group: r.get::<_, i64>(4)? != 0,
+                        participants: serde_json::from_str(&pjson).unwrap_or_default(),
+                        message_count: r.get(6)?,
+                        media_count: r.get(7)?,
+                        audio_count: r.get(8)?,
+                        link_count: r.get(9)?,
+                        first_ts: r.get(10)?,
+                        last_ts: r.get(11)?,
+                        first_day: r.get(12)?,
+                        last_day: r.get(13)?,
+                        last_preview: r.get(14)?,
+                        last_sender: r.get(15)?,
+                        is_pinned: r.get::<_, i64>(16)? != 0,
+                    })
+                })
+                .ok()
+                .map(|it| {
+                    it.flatten()
+                        .filter(|t| !existing_ids.contains(&t.id))
+                        .filter_map(|t| {
+                            let hay = format!("{} {}", t.title, t.participants.join(" "));
+                            let (sc, _) = crate::db::search_engine::fuzzy_text_score(
+                                &q,
+                                &hay,
+                                SearchFuzzyMode::Hybrid,
+                            )?;
+                            Some((sc, t))
+                        })
+                        .collect()
+                })
+            })
+            .unwrap_or_default();
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        for (_, t) in scored.into_iter().take((limit as usize).saturating_sub(threads.len()).min(15)) {
+            threads.push(t);
+        }
+    }
 
     // Update previews/counts for non-AllHistory scopes so no future spoilers leak!
     if let Some(hi) = exact.or(dt) {

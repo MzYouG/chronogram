@@ -27,6 +27,7 @@ fn main() {
     let mut start_day: Option<i32> = None;
     let mut start_range: Option<(i32, i32)> = None;
     let mut force_turbo: Option<bool> = None;
+    let mut force_scale: Option<f64> = None;
     let mut start_page = models::AppPage::Feed;
 
     let mut i = 1;
@@ -70,6 +71,18 @@ fn main() {
             }
             "--turbo" => force_turbo = Some(true),
             "--standard" => force_turbo = Some(false),
+            "--scale" => {
+                if let Some(s) = args.get(i + 1).and_then(|v| v.parse::<f64>().ok()) {
+                    force_scale = Some(config::clamp_ui_scale(s));
+                    i += 1;
+                }
+            }
+            "--dpi" => {
+                if let Some(d) = args.get(i + 1).and_then(|v| v.parse::<f64>().ok()) {
+                    force_scale = Some(config::clamp_ui_scale(d / 96.0));
+                    i += 1;
+                }
+            }
             "--ingest-only" => ingest_only = true,
             "--rebuild" => rebuild = true,
             "--bench" => bench = true,
@@ -78,12 +91,18 @@ fn main() {
                 println!(
                     "Chronogram — Fast Linux native Instagram archive & Time Machine\n\
                      Usage: chronogram [OPTIONS]\n\
-                       -a, --archive <DIR>  Open Instagram export folder (read-only)\n\
-                       --day <YYYY-MM-DD>   Launch directly in Time Machine mode on that day\n\
-                       --turbo              Force Turbo Mode\n\
-                       --ingest-only        Build/update SQLite index headlessly and exit\n\
-                       --rebuild            Force full re-index from source HTML/JSON\n\
-                       --bench              Run ingestion + query latency benchmarks"
+                       -a, --archive <DIR>       Open Instagram export folder (read-only)\n\
+                       --day <YYYY-MM-DD>        Launch directly in Time Machine mode on that day\n\
+                       --range <A:B>             Launch with an active Archive Calendar interval\n\
+                       --page <VIEW>             Start view (home|search|explore|reels|messages|activity|insights|profile)\n\
+                       --scale <0.75..1.75>      Override app UI scale factor\n\
+                       --dpi <72..168>           Override app DPI (96 = 100%)\n\
+                       --turbo                   Force Turbo Low-Power Mode\n\
+                       --standard                Force GPU Fluid Mode\n\
+                       --ingest-only             Build/update SQLite index headlessly and exit\n\
+                       --rebuild                 Force full re-index from source HTML/JSON\n\
+                       --bench                   Run ingestion + hybrid search + query benchmarks\n\
+                       --scale-test              Run 2M-message / 10-year stress test"
                 );
                 return;
             }
@@ -152,6 +171,46 @@ fn main() {
         let t2b = std::time::Instant::now();
         let (res2, _) = db::queries::global_search(&conn, &meta.archive_root, "bejaia", "all", None, None, 100);
         println!("Bench FTS5 'bejaia': {} hits in {:?}", res2.len(), t2b.elapsed());
+
+        let fz_resp = db::search_engine::hybrid_search(
+            &conn,
+            &meta.archive_root,
+            "bonjor",
+            &models::SearchFilter::default(),
+        );
+        println!(
+            "Bench Hybrid Fuzzy 'bonjor': {} hits (fuzzy_fb={}, exp={:?}) in {:.1} ms",
+            fz_resp.results.len(),
+            fz_resp.used_fuzzy_fallback,
+            fz_resp.fuzzy_expansions.iter().take(3).collect::<Vec<_>>(),
+            fz_resp.elapsed_ms
+        );
+
+        let op_resp = db::search_engine::hybrid_search(
+            &conn,
+            &meta.archive_root,
+            "has:audio",
+            &models::SearchFilter::default(),
+        );
+        println!(
+            "Bench Operator 'has:audio': {} hits ({} timeline buckets) in {:.1} ms",
+            op_resp.results.len(),
+            op_resp.timeline.len(),
+            op_resp.elapsed_ms
+        );
+
+        let op2_resp = db::search_engine::hybrid_search(
+            &conn,
+            &meta.archive_root,
+            "from:me has:media",
+            &models::SearchFilter::default(),
+        );
+        println!(
+            "Bench Operator 'from:me has:media': {} hits ({} timeline buckets) in {:.1} ms",
+            op2_resp.results.len(),
+            op2_resp.timeline.len(),
+            op2_resp.elapsed_ms
+        );
 
         let t3 = std::time::Instant::now();
         let mid_day = if days.len() > 2 { days[days.len() / 2].day_int } else { meta.last_day_int };
@@ -235,6 +294,7 @@ fn main() {
             start_day,
             start_range,
             force_turbo,
+            force_scale,
             start_page,
             gpu_info.clone(),
         );
@@ -340,6 +400,22 @@ fn run_10_year_scale_test() {
     let t2 = std::time::Instant::now();
     let (hits, _) = db::queries::global_search(&r, "/tmp/scale_test", "rust linux", "messages", None, None, 100);
     println!("  FTS5 'rust linux' on 2M msgs: {} hits in {:?}", hits.len(), t2.elapsed());
+
+    let fz = db::search_engine::hybrid_search(
+        &r,
+        "/tmp/scale_test",
+        "bonjor linx",
+        &models::SearchFilter {
+            scope: "messages".into(),
+            ..Default::default()
+        },
+    );
+    println!(
+        "  Hybrid Fuzzy 'bonjor linx' on 2M msgs: {} hits (exp={:?}) in {:.1} ms",
+        fz.results.len(),
+        fz.fuzzy_expansions.iter().take(4).collect::<Vec<_>>(),
+        fz.elapsed_ms
+    );
 
     let t3 = std::time::Instant::now();
     let snap = db::queries::build_time_machine_snapshot(&r, "/tmp/scale_test", 20200615, false);

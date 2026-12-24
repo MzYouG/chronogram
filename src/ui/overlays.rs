@@ -1179,18 +1179,22 @@ pub fn show_archive_manager(
     on_open_folder: Rc<dyn Fn()>,
     on_rebuild: Rc<dyn Fn()>,
     on_switch_archive: Rc<dyn Fn(String)>,
+    on_scale_change: Rc<dyn Fn(f64)>,
 ) {
+    let init_scale = state.borrow().ui_scale;
     let win = gtk4::Window::builder()
-        .title("Archive Manager & Storage")
+        .title("Archive Manager & Display")
         .transient_for(parent)
         .modal(true)
-        .default_width(680)
-        .default_height(620)
+        .default_width(crate::ui::theme::px(680, init_scale))
+        .default_height(crate::ui::theme::px(650, init_scale))
         .build();
-    if state.borrow().config.dark_theme {
-        win.add_css_class("ig-dark");
-    } else {
-        win.add_css_class("ig-light");
+    {
+        let st = state.borrow();
+        crate::ui::theme::apply_window_classes(&win, st.config.dark_theme, st.turbo_mode, st.time_machine());
+        if st.reduced_motion {
+            win.add_css_class("mode-reduced");
+        }
     }
     win.add_css_class("chronogram-root");
 
@@ -1316,6 +1320,90 @@ pub fn show_archive_manager(
             }
         }
     });
+
+    // Display & DPI Scale card
+    let dpi_card = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    dpi_card.add_css_class("ig-card");
+    let dpi_hdr = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let dpi_title = gtk4::Label::new(Some("Display Scale / App DPI"));
+    dpi_title.add_css_class("heading");
+    dpi_title.set_xalign(0.0);
+    dpi_title.set_hexpand(true);
+    let dpi_val = gtk4::Label::new(Some(&format!(
+        "{:.0}% · {:.0} DPI",
+        init_scale * 100.0,
+        init_scale * 96.0
+    )));
+    dpi_val.add_css_class("ig-pill");
+    dpi_hdr.append(&dpi_title);
+    dpi_hdr.append(&dpi_val);
+    dpi_card.append(&dpi_hdr);
+
+    let dpi_ctrl = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    let d_minus = gtk4::Button::with_label("−");
+    d_minus.add_css_class("ig-secondary-btn");
+    let d_slider = gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 75.0, 175.0, 5.0);
+    d_slider.set_hexpand(true);
+    d_slider.set_draw_value(false);
+    d_slider.set_value((init_scale * 100.0).round());
+    let d_plus = gtk4::Button::with_label("+");
+    d_plus.add_css_class("ig-secondary-btn");
+    let d_reset = gtk4::Button::with_label("Reset 100%");
+    d_reset.add_css_class("ig-secondary-btn");
+    dpi_ctrl.append(&d_minus);
+    dpi_ctrl.append(&d_slider);
+    dpi_ctrl.append(&d_plus);
+    dpi_ctrl.append(&d_reset);
+    dpi_card.append(&dpi_ctrl);
+
+    let dpi_guard = std::rc::Rc::new(std::cell::Cell::new(false));
+    let sync_dpi = {
+        let on_sc = on_scale_change.clone();
+        let dv = dpi_val.clone();
+        let ds = d_slider.clone();
+        let dg = dpi_guard.clone();
+        std::rc::Rc::new(move |scale: f64| {
+            let s = crate::config::clamp_ui_scale(scale);
+            dg.set(true);
+            ds.set_value((s * 100.0).round());
+            dg.set(false);
+            dv.set_text(&format!("{:.0}% · {:.0} DPI", s * 100.0, s * 96.0));
+            on_sc(s);
+        })
+    };
+    {
+        let sd = sync_dpi.clone();
+        let dg = dpi_guard.clone();
+        d_slider.connect_value_changed(move |sc| {
+            if !dg.get() {
+                sd(sc.value() / 100.0);
+            }
+        });
+    }
+    {
+        let sd = sync_dpi.clone();
+        let st_c = state.clone();
+        d_minus.connect_clicked(move |_| sd(st_c.borrow().ui_scale - 0.10));
+    }
+    {
+        let sd = sync_dpi.clone();
+        let st_c = state.clone();
+        d_plus.connect_clicked(move |_| sd(st_c.borrow().ui_scale + 0.10));
+    }
+    {
+        let sd = sync_dpi.clone();
+        d_reset.connect_clicked(move |_| sd(1.0));
+    }
+    let dpi_presets = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    for pct in [85, 100, 115, 125, 140, 160] {
+        let b = gtk4::Button::with_label(&format!("{pct}%"));
+        b.add_css_class("chip-btn");
+        let sd = sync_dpi.clone();
+        b.connect_clicked(move |_| sd(pct as f64 / 100.0));
+        dpi_presets.append(&b);
+    }
+    dpi_card.append(&dpi_presets);
+    body.append(&dpi_card);
 
     // Recent archives
     let recents = state.borrow().config.recent_archives.clone();

@@ -13,7 +13,7 @@ pub mod search;
 pub mod theme;
 pub mod welcome;
 
-use crate::config::{self, AppConfig, current_rss_mb};
+use crate::config::{self, AppConfig, clamp_ui_scale, current_rss_mb};
 use crate::db::{self, queries};
 use crate::media::ThumbCache;
 use crate::media::player::MediaPlayer;
@@ -41,6 +41,8 @@ pub struct AppState {
     pub current_page: AppPage,
     pub turbo_mode: bool,
     pub reduced_motion: bool,
+    pub ui_scale: f64,
+    pub sidebar_compact: bool,
     /// Full History by default! Can be switched to SingleDay, Range { from, to }, or AsOf.
     pub date_scope: DateScope,
     pub tm_day: i32,
@@ -56,18 +58,20 @@ impl AppState {
         start_day: Option<i32>,
         start_range: Option<(i32, i32)>,
         force_turbo: Option<bool>,
+        force_scale: Option<f64>,
         start_page: AppPage,
         gpu: GpuInfo,
     ) -> Self {
         let cfg = config::load_config();
         let turbo_mode = force_turbo.unwrap_or(cfg.turbo_mode);
         let reduced_motion = cfg.reduced_motion;
+        let ui_scale = clamp_ui_scale(force_scale.unwrap_or(cfg.ui_scale));
+        let sidebar_compact = cfg.sidebar_compact;
         let date_scope = if let Some((a, b)) = start_range {
             DateScope::Range { from: a, to: b }
         } else if let Some(d) = start_day {
             DateScope::SingleDay(d)
         } else {
-            // Default to FULL HISTORY as requested!
             DateScope::AllHistory
         };
         let archive_root = initial_archive
@@ -93,6 +97,8 @@ impl AppState {
             current_page: start_page,
             turbo_mode,
             reduced_motion,
+            ui_scale,
+            sidebar_compact,
             date_scope,
             tm_day,
             thumbs: None,
@@ -117,19 +123,135 @@ impl AppState {
     }
 }
 
-fn make_nav_button(icon_name: &str, label: &str) -> gtk4::Button {
+struct NavWidgets {
+    btn: gtk4::Button,
+    icon: gtk4::Image,
+    label: gtk4::Label,
+    row: gtk4::Box,
+    text: &'static str,
+}
+
+fn make_nav_button(icon_name: &str, label: &'static str, scale: f64) -> NavWidgets {
     let b = gtk4::Button::new();
     b.add_css_class("nav-btn");
+    b.set_tooltip_text(Some(label));
     let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     let ico = gtk4::Image::from_icon_name(icon_name);
-    ico.set_pixel_size(16);
+    ico.set_pixel_size(theme::px(16, scale));
     let lbl = gtk4::Label::new(Some(label));
     lbl.set_xalign(0.0);
     lbl.set_hexpand(true);
     row.append(&ico);
     row.append(&lbl);
     b.set_child(Some(&row));
-    b
+    NavWidgets {
+        btn: b,
+        icon: ico,
+        label: lbl,
+        row,
+        text: label,
+    }
+}
+
+fn bind_scroll_edge(sc: &gtk4::ScrolledWindow, topbar: &gtk4::Box) {
+    let tb = topbar.clone();
+    let active = Cell::new(false);
+    sc.vadjustment().connect_value_changed(move |adj| {
+        let scrolled = adj.value() > 12.0;
+        if scrolled != active.get() {
+            active.set(scrolled);
+            if scrolled {
+                tb.add_css_class("ig-topbar-scrolled");
+            } else {
+                tb.remove_css_class("ig-topbar-scrolled");
+            }
+        }
+    });
+}
+
+fn build_dpi_controls_box(
+    state: Rc<RefCell<AppState>>,
+    on_scale: Rc<dyn Fn(f64)>,
+) -> gtk4::Box {
+    let box_root = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    let cur = state.borrow().ui_scale;
+
+    let hdr = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let title = gtk4::Label::new(Some("Display Scale / DPI"));
+    title.add_css_class("heading");
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    let readout = gtk4::Label::new(Some(&format!("{:.0}% · {:.0} DPI", cur * 100.0, cur * 96.0)));
+    readout.add_css_class("ig-pill");
+    hdr.append(&title);
+    hdr.append(&readout);
+    box_root.append(&hdr);
+
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let minus = gtk4::Button::with_label("−");
+    minus.add_css_class("ig-secondary-btn");
+    let slider = gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 75.0, 175.0, 5.0);
+    slider.set_hexpand(true);
+    slider.set_draw_value(false);
+    slider.set_value((cur * 100.0).round());
+    let plus = gtk4::Button::with_label("+");
+    plus.add_css_class("ig-secondary-btn");
+    row.append(&minus);
+    row.append(&slider);
+    row.append(&plus);
+    box_root.append(&row);
+
+    let guard = Rc::new(Cell::new(false));
+    let sync = {
+        let on_sc = on_scale.clone();
+        let ro = readout.clone();
+        let sl = slider.clone();
+        let g = guard.clone();
+        Rc::new(move |scale: f64| {
+            let s = clamp_ui_scale(scale);
+            g.set(true);
+            sl.set_value((s * 100.0).round());
+            g.set(false);
+            ro.set_text(&format!("{:.0}% · {:.0} DPI", s * 100.0, s * 96.0));
+            on_sc(s);
+        })
+    };
+    {
+        let s = sync.clone();
+        let g = guard.clone();
+        slider.connect_value_changed(move |sc| {
+            if !g.get() {
+                s(sc.value() / 100.0);
+            }
+        });
+    }
+    {
+        let s = sync.clone();
+        let st_c = state.clone();
+        minus.connect_clicked(move |_| s(st_c.borrow().ui_scale - 0.10));
+    }
+    {
+        let s = sync.clone();
+        let st_c = state.clone();
+        plus.connect_clicked(move |_| s(st_c.borrow().ui_scale + 0.10));
+    }
+
+    let presets = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    for (lbl, val) in [("85%", 0.85), ("100%", 1.0), ("125%", 1.25), ("150%", 1.50)] {
+        let b = gtk4::Button::with_label(lbl);
+        b.add_css_class("chip-btn");
+        b.set_hexpand(true);
+        let s = sync.clone();
+        b.connect_clicked(move |_| s(val));
+        presets.append(&b);
+    }
+    box_root.append(&presets);
+
+    let hint = gtk4::Label::new(Some("Shortcuts: Ctrl++ / Ctrl+− / Ctrl+Shift+0"));
+    hint.add_css_class("ig-muted");
+    hint.set_xalign(0.0);
+    box_root.append(&hint);
+    box_root
 }
 
 pub fn build_and_run_window(
@@ -138,25 +260,27 @@ pub fn build_and_run_window(
     start_day: Option<i32>,
     start_range: Option<(i32, i32)>,
     force_turbo: Option<bool>,
+    force_scale: Option<f64>,
     start_page: AppPage,
     gpu: GpuInfo,
 ) {
-    theme::install_css();
-
     let state = Rc::new(RefCell::new(AppState::new(
         initial_archive,
         start_day,
         start_range,
         force_turbo,
+        force_scale,
         start_page,
         gpu,
     )));
+    let init_scale = state.borrow().ui_scale;
+    theme::install_css(init_scale);
 
     let win = libadwaita::ApplicationWindow::builder()
         .application(app)
         .title("Chronogram")
-        .default_width(1400)
-        .default_height(880)
+        .default_width(theme::px(1400, init_scale).min(1560))
+        .default_height(theme::px(880, init_scale).min(940))
         .build();
     win.add_css_class("chronogram-root");
     {
@@ -180,55 +304,63 @@ pub fn build_and_run_window(
     shell.add_css_class("ig-shell");
     root_stack.add_named(&shell, Some("app"));
 
-    // === LEFT SIDEBAR (Crisp Apple-grade vector symbolic icons!) ===
+    // === LEFT COLLAPSIBLE SIDEBAR (Expanded 214px ↔ Compact 68px Icon Rail) ===
     let sidebar = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     sidebar.add_css_class("ig-sidebar");
-    sidebar.set_width_request(214);
+    sidebar.set_width_request(theme::px(228, init_scale));
 
+    let brand_handle = gtk4::WindowHandle::new();
     let brand_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     brand_row.set_margin_start(8);
-    brand_row.set_margin_top(4);
-    brand_row.set_margin_bottom(16);
+    brand_row.set_margin_top(2);
+    brand_row.set_margin_bottom(14);
     let brand_dot = gtk4::Label::new(Some("C"));
     brand_dot.add_css_class("ig-brand-dot");
-    brand_dot.set_width_request(28);
-    brand_dot.set_height_request(28);
+    brand_dot.set_width_request(theme::px(28, init_scale));
+    brand_dot.set_height_request(theme::px(28, init_scale));
+    brand_dot.set_halign(gtk4::Align::Center);
+    brand_dot.set_valign(gtk4::Align::Center);
     let brand_txt = gtk4::Label::new(Some("Chronogram"));
     brand_txt.add_css_class("ig-wordmark");
     brand_row.append(&brand_dot);
     brand_row.append(&brand_txt);
-    sidebar.append(&brand_row);
+    brand_handle.set_child(Some(&brand_row));
+    sidebar.append(&brand_handle);
 
-    let nav_specs: &[(AppPage, &str, &str)] = &[
+    let nav_specs: &[(AppPage, &str, &'static str)] = &[
         (AppPage::Feed, "go-home-symbolic", "Home"),
         (AppPage::Search, "system-search-symbolic", "Search"),
         (AppPage::Explore, "view-grid-symbolic", "Explore Vault"),
         (AppPage::Reels, "media-playback-start-symbolic", "Reels"),
         (AppPage::Messages, "mail-unread-symbolic", "Messages"),
-        (AppPage::Activity, "starred-symbolic", "Activity"),
+        (AppPage::Activity, "emblem-favorite-symbolic", "Activity"),
         (AppPage::Insights, "preferences-system-time-symbolic", "Insights"),
         (AppPage::Profile, "avatar-default-symbolic", "Profile"),
     ];
-    let nav_buttons: Rc<RefCell<Vec<(AppPage, gtk4::Button)>>> = Rc::new(RefCell::new(Vec::new()));
+    let nav_widgets: Rc<RefCell<Vec<(AppPage, NavWidgets)>>> = Rc::new(RefCell::new(Vec::new()));
     for &(page, icon, label) in nav_specs {
-        let b = make_nav_button(icon, label);
+        let nw = make_nav_button(icon, label, init_scale);
         if page == start_page {
-            b.add_css_class("nav-active");
+            nw.btn.add_css_class("nav-active");
         }
-        sidebar.append(&b);
-        nav_buttons.borrow_mut().push((page, b));
+        sidebar.append(&nw.btn);
+        nav_widgets.borrow_mut().push((page, nw));
     }
 
     let side_spacer = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     side_spacer.set_vexpand(true);
     sidebar.append(&side_spacer);
 
-    let bm_btn = make_nav_button("user-bookmarks-symbolic", "Bookmarks");
-    let arch_btn = make_nav_button("folder-symbolic", "Archive & GPU");
-    let theme_btn = make_nav_button("weather-clear-night-symbolic", "Appearance");
-    sidebar.append(&bm_btn);
-    sidebar.append(&arch_btn);
-    sidebar.append(&theme_btn);
+    let bm_nw = make_nav_button("user-bookmarks-symbolic", "Bookmarks", init_scale);
+    let arch_nw = make_nav_button("folder-symbolic", "Archive & Display", init_scale);
+    let theme_nw = make_nav_button("weather-clear-night-symbolic", "Appearance", init_scale);
+    let bm_btn = bm_nw.btn.clone();
+    let arch_btn = arch_nw.btn.clone();
+    let theme_btn = theme_nw.btn.clone();
+    sidebar.append(&bm_nw.btn);
+    sidebar.append(&arch_nw.btn);
+    sidebar.append(&theme_nw.btn);
+    let footer_widgets = Rc::new(RefCell::new(vec![bm_nw, arch_nw, theme_nw]));
     shell.append(&sidebar);
 
     // === MAIN RIGHT AREA ===
@@ -238,17 +370,25 @@ pub fn build_and_run_window(
     right_col.set_vexpand(true);
     shell.append(&right_col);
 
-    // Top Floating Chrome Bar
-    let topbar = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    // === DYNAMIC TOP PANEL (Integrated CSD WindowHandle + Controls) ===
+    let topbar_handle = gtk4::WindowHandle::new();
+    let topbar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     topbar.add_css_class("ig-topbar");
+    topbar_handle.set_child(Some(&topbar));
+
+    let sidebar_toggle_btn = gtk4::Button::from_icon_name("sidebar-show-symbolic");
+    sidebar_toggle_btn.add_css_class("win-ctrl-btn");
+    sidebar_toggle_btn.set_tooltip_text(Some("Collapse / expand sidebar (Ctrl+B)"));
+
     let view_title = gtk4::Label::new(Some("Home"));
     view_title.add_css_class("ig-view-title");
+    view_title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     let view_pill = gtk4::Label::new(Some(""));
     view_pill.add_css_class("ig-pill");
     let top_sp = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     top_sp.set_hexpand(true);
 
-    // Global Archive Calendar / Date Interval Picker pill!
+    // Global Archive Calendar / Date Interval Picker pill (LAZY popover!)
     let scope_btn = gtk4::MenuButton::new();
     scope_btn.add_css_class("scope-pill");
     scope_btn.set_tooltip_text(Some("Full History by default — pick a single day, interval, or As-Of snapshot"));
@@ -257,25 +397,72 @@ pub fn build_and_run_window(
     let scope_btn_lbl = gtk4::Label::new(Some("Full History"));
     scope_btn_row.append(&scope_btn_lbl);
     scope_btn.set_child(Some(&scope_btn_row));
+    let scope_pop = gtk4::Popover::new();
+    scope_btn.set_popover(Some(&scope_pop));
 
-    // "On This Day" Memories Bell popover!
+    // "On This Day" Memories popover (LAZY popover!)
     let otd_btn = gtk4::MenuButton::new();
-    otd_btn.add_css_class("ig-secondary-btn");
-    otd_btn.set_icon_name("alarm-symbolic");
+    otd_btn.add_css_class("win-ctrl-btn");
+    otd_btn.set_icon_name("document-open-recent-symbolic");
     otd_btn.set_tooltip_text(Some("On This Day memories across your history"));
+    let otd_pop = gtk4::Popover::new();
+    otd_btn.set_popover(Some(&otd_pop));
+
+    // Live DPI / UI Scale Pill Popover
+    let dpi_btn = gtk4::MenuButton::new();
+    dpi_btn.add_css_class("dpi-pill");
+    dpi_btn.set_tooltip_text(Some("App DPI / Display Scale (Ctrl++ / Ctrl+− / Ctrl+Shift+0)"));
+    let dpi_btn_lbl = gtk4::Label::new(Some(&format!("{:.0}%", init_scale * 100.0)));
+    dpi_btn.set_child(Some(&dpi_btn_lbl));
+    let dpi_pop = gtk4::Popover::new();
+    dpi_btn.set_popover(Some(&dpi_pop));
 
     // Graphics / Motion profile button (GPU Fluid -> Turbo -> Reduced)
     let mode_btn = gtk4::Button::new();
     mode_btn.add_css_class("mode-toggle-gpu");
     mode_btn.set_tooltip_text(Some("Cycle motion mode: GPU Fluid → Turbo Low-Power → Reduced Motion (Ctrl+T)"));
 
+    // Dynamic Panel / Window Resize Presets Menu
+    let panel_menu_btn = gtk4::MenuButton::new();
+    panel_menu_btn.add_css_class("win-ctrl-btn");
+    panel_menu_btn.set_icon_name("view-more-symbolic");
+    panel_menu_btn.set_tooltip_text(Some("Window resize presets, fullscreen, sidebar & display options"));
+    let panel_pop = gtk4::Popover::new();
+    panel_menu_btn.set_popover(Some(&panel_pop));
+
+    // Integrated Window Control Buttons (Reduce / Resize / Exit)
+    let win_ctrl_group = gtk4::Box::new(gtk4::Orientation::Horizontal, 3);
+    win_ctrl_group.add_css_class("win-ctrl-group");
+    win_ctrl_group.set_valign(gtk4::Align::Center);
+
+    let min_btn = gtk4::Button::from_icon_name("window-minimize-symbolic");
+    min_btn.add_css_class("win-ctrl-btn");
+    min_btn.set_tooltip_text(Some("Reduce / Minimize window"));
+
+    let max_btn = gtk4::Button::from_icon_name("window-maximize-symbolic");
+    max_btn.add_css_class("win-ctrl-btn");
+    max_btn.set_tooltip_text(Some("Maximize / Restore window (double-click top bar)"));
+
+    let close_btn = gtk4::Button::from_icon_name("window-close-symbolic");
+    close_btn.add_css_class("win-ctrl-btn");
+    close_btn.add_css_class("win-ctrl-close");
+    close_btn.set_tooltip_text(Some("Exit Chronogram"));
+
+    win_ctrl_group.append(&min_btn);
+    win_ctrl_group.append(&max_btn);
+    win_ctrl_group.append(&close_btn);
+
+    topbar.append(&sidebar_toggle_btn);
     topbar.append(&view_title);
     topbar.append(&view_pill);
     topbar.append(&top_sp);
     topbar.append(&scope_btn);
     topbar.append(&otd_btn);
+    topbar.append(&dpi_btn);
     topbar.append(&mode_btn);
-    right_col.append(&topbar);
+    topbar.append(&panel_menu_btn);
+    topbar.append(&win_ctrl_group);
+    right_col.append(&topbar_handle);
 
     // === CONDITIONAL TEMPORAL / INTERVAL BAR (hidden in Full History!) ===
     let tm_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -313,7 +500,7 @@ pub fn build_and_run_window(
     tm_bar.append(&tm_reset_btn);
     right_col.append(&tm_bar);
 
-    // Content stack (GPU crossfade in Fluid mode, instant in Turbo/keyboard!)
+    // Content stack
     let content_stack = gtk4::Stack::new();
     content_stack.add_css_class("ig-content-stack");
     content_stack.set_hexpand(true);
@@ -328,21 +515,26 @@ pub fn build_and_run_window(
     let st_query_lbl = gtk4::Label::new(Some("Query: —"));
     let st_rss_lbl = gtk4::Label::new(Some("RSS: —"));
     let st_thumbs_lbl = gtk4::Label::new(Some("Thumbs: 0"));
+    let st_dpi_lbl = gtk4::Label::new(Some(&format!("DPI: {:.0}%", init_scale * 100.0)));
     let st_sp = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     st_sp.set_hexpand(true);
     let st_arch_lbl = gtk4::Label::new(Some("No archive open"));
     st_arch_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
+    st_arch_lbl.set_max_width_chars(38);
+    st_arch_lbl.set_margin_end(6);
     statusbar.append(&st_gpu_lbl);
     statusbar.append(&st_query_lbl);
     statusbar.append(&st_rss_lbl);
     statusbar.append(&st_thumbs_lbl);
+    statusbar.append(&st_dpi_lbl);
     statusbar.append(&st_sp);
     statusbar.append(&st_arch_lbl);
     right_col.append(&statusbar);
 
-    // Forward-declared navigation callbacks
+    // Forward-declared navigation & chrome callbacks
     let on_apply_scope_slot: Rc<RefCell<Option<Rc<dyn Fn(DateScope)>>>> = Rc::new(RefCell::new(None));
     let on_open_thread_slot: Rc<RefCell<Option<Rc<dyn Fn(i64, Option<i32>)>>>> = Rc::new(RefCell::new(None));
+    let on_scale_slot: Rc<RefCell<Option<Rc<dyn Fn(f64)>>>> = Rc::new(RefCell::new(None));
 
     let scope_proxy: Rc<dyn Fn(DateScope)> = {
         let s = on_apply_scope_slot.clone();
@@ -364,6 +556,14 @@ pub fn build_and_run_window(
             }
         })
     };
+    let scale_proxy: Rc<dyn Fn(f64)> = {
+        let s = on_scale_slot.clone();
+        Rc::new(move |val| {
+            if let Some(ref f) = *s.borrow() {
+                f(val);
+            }
+        })
+    };
 
     let win_gtk: gtk4::Window = win.clone().upcast();
     let feed_view = Rc::new(feed::FeedView::new(win_gtk.clone(), state.clone(), jd_proxy.clone(), ot_proxy.clone(), scope_proxy.clone()));
@@ -375,6 +575,9 @@ pub fn build_and_run_window(
     let insights_view = Rc::new(insights::InsightsView::new(state.clone(), jd_proxy.clone(), ot_proxy.clone()));
     let profile_view = profile::ProfileView::new(win_gtk.clone(), state.clone(), jd_proxy.clone(), scope_proxy.clone());
 
+    bind_scroll_edge(&feed_view.root, &topbar);
+    bind_scroll_edge(&profile_view.root, &topbar);
+
     content_stack.add_named(&feed_view.root, Some("home"));
     content_stack.add_named(&search_view.root, Some("search"));
     content_stack.add_named(&explore_view.root, Some("explore"));
@@ -384,6 +587,162 @@ pub fn build_and_run_window(
     content_stack.add_named(&insights_view.root, Some("insights"));
     content_stack.add_named(&profile_view.root, Some("profile"));
 
+    // Wire integrated window control buttons
+    {
+        let w = win.clone();
+        min_btn.connect_clicked(move |_| w.minimize());
+    }
+    {
+        let w = win.clone();
+        max_btn.connect_clicked(move |_| {
+            if w.is_maximized() {
+                w.unmaximize();
+            } else {
+                w.maximize();
+            }
+        });
+    }
+    {
+        let mb = max_btn.clone();
+        win.connect_maximized_notify(move |w| {
+            mb.set_icon_name(if w.is_maximized() {
+                "window-restore-symbolic"
+            } else {
+                "window-maximize-symbolic"
+            });
+        });
+    }
+    {
+        let w = win.clone();
+        close_btn.connect_clicked(move |_| w.close());
+    }
+
+    // Track responsive window compaction
+    let auto_compact = Rc::new(Cell::new(false));
+    let narrow_topbar = Rc::new(Cell::new(false));
+
+    let apply_sidebar_layout: Rc<dyn Fn()> = {
+        let st_c = state.clone();
+        let sb = sidebar.clone();
+        let br = brand_row.clone();
+        let bt = brand_txt.clone();
+        let bd = brand_dot.clone();
+        let nws = nav_widgets.clone();
+        let fws = footer_widgets.clone();
+        let ac = auto_compact.clone();
+        let ctrl_btns = vec![
+            sidebar_toggle_btn.clone(),
+            min_btn.clone(),
+            max_btn.clone(),
+            close_btn.clone(),
+        ];
+        Rc::new(move || {
+            let (pref_compact, scale) = {
+                let st = st_c.borrow();
+                (st.sidebar_compact, st.ui_scale)
+            };
+            let compact = pref_compact || ac.get();
+            if compact {
+                sb.add_css_class("sidebar-compact");
+                sb.set_width_request(theme::px(64, scale));
+                bt.set_visible(false);
+                br.set_halign(gtk4::Align::Center);
+                br.set_margin_start(0);
+            } else {
+                sb.remove_css_class("sidebar-compact");
+                sb.set_width_request(theme::px(228, scale));
+                bt.set_visible(true);
+                br.set_halign(gtk4::Align::Start);
+                br.set_margin_start(8);
+            }
+            bd.set_width_request(theme::px(28, scale));
+            bd.set_height_request(theme::px(28, scale));
+            let ico_px = theme::px(16, scale);
+            let ctrl_px = theme::px(15, scale);
+            for cb in &ctrl_btns {
+                if let Some(img) = cb.child().and_downcast::<gtk4::Image>() {
+                    img.set_pixel_size(ctrl_px);
+                }
+                cb.set_width_request(theme::px(28, scale));
+                cb.set_height_request(theme::px(28, scale));
+            }
+            for (_, nw) in nws.borrow().iter() {
+                nw.label.set_visible(!compact);
+                nw.icon.set_pixel_size(ico_px);
+                nw.row.set_halign(if compact { gtk4::Align::Center } else { gtk4::Align::Fill });
+                nw.btn.set_tooltip_text(Some(nw.text));
+            }
+            for nw in fws.borrow().iter() {
+                nw.label.set_visible(!compact);
+                nw.icon.set_pixel_size(ico_px);
+                nw.row.set_halign(if compact { gtk4::Align::Center } else { gtk4::Align::Fill });
+                nw.btn.set_tooltip_text(Some(nw.text));
+            }
+        })
+    };
+    apply_sidebar_layout();
+
+    let toggle_sidebar_pref: Rc<dyn Fn()> = {
+        let st_c = state.clone();
+        let ac = auto_compact.clone();
+        let asl = apply_sidebar_layout.clone();
+        Rc::new(move || {
+            {
+                let mut st = st_c.borrow_mut();
+                let next = !(st.sidebar_compact || ac.get());
+                ac.set(false);
+                st.sidebar_compact = next;
+                st.config.sidebar_compact = next;
+                let _ = config::save_config(&st.config);
+            }
+            asl();
+        })
+    };
+    {
+        let ts = toggle_sidebar_pref.clone();
+        sidebar_toggle_btn.connect_clicked(move |_| ts());
+    }
+
+    // Lazy popovers: rebuild content ONLY when opened!
+    {
+        let st_c = state.clone();
+        let sp_cal = scope_proxy.clone();
+        let spop_c = scope_pop.clone();
+        scope_pop.connect_show(move |pop| {
+            let pop_close = pop.clone();
+            let sp_inner = sp_cal.clone();
+            let cal_widget = archive_calendar::build_archive_calendar_widget(
+                st_c.clone(),
+                Rc::new(move |sc| {
+                    pop_close.popdown();
+                    sp_inner(sc);
+                }),
+                true,
+            );
+            spop_c.set_child(Some(&cal_widget));
+        });
+    }
+    {
+        let st_c = state.clone();
+        let jd_otd = jd_proxy.clone();
+        otd_pop.connect_show(move |pop| {
+            let built = overlays::build_on_this_day_popover(st_c.clone(), jd_otd.clone());
+            if let Some(child) = built.child() {
+                built.set_child(None::<&gtk4::Widget>);
+                pop.set_child(Some(&child));
+            }
+        });
+    }
+    {
+        let st_c = state.clone();
+        let sp_dpi = scale_proxy.clone();
+        dpi_pop.connect_show(move |pop| {
+            let card = build_dpi_controls_box(st_c.clone(), sp_dpi.clone());
+            card.add_css_class("panel-menu-card");
+            pop.set_child(Some(&card));
+        });
+    }
+
     let scrubber_guard = Rc::new(Cell::new(false));
 
     let refresh_chrome: Rc<dyn Fn()> = {
@@ -392,7 +751,7 @@ pub fn build_and_run_window(
         let mode_btn = mode_btn.clone();
         let scope_btn = scope_btn.clone();
         let scope_btn_lbl = scope_btn_lbl.clone();
-        let otd_btn = otd_btn.clone();
+        let dpi_btn_lbl = dpi_btn_lbl.clone();
         let tm_bar = tm_bar.clone();
         let tm_date_lbl = tm_date_lbl.clone();
         let tm_scope_toggle = tm_scope_toggle.clone();
@@ -407,14 +766,14 @@ pub fn build_and_run_window(
         let st_query_lbl = st_query_lbl.clone();
         let st_rss_lbl = st_rss_lbl.clone();
         let st_thumbs_lbl = st_thumbs_lbl.clone();
+        let st_dpi_lbl = st_dpi_lbl.clone();
         let st_arch_lbl = st_arch_lbl.clone();
         let view_title = view_title.clone();
         let view_pill = view_pill.clone();
         let content_stack = content_stack.clone();
-        let sp_cal = scope_proxy.clone();
-        let jd_otd = jd_proxy.clone();
+        let nt = narrow_topbar.clone();
         Rc::new(move || {
-            let (dark, turbo, reduced, scope, q_ms, th_cnt, arch_s, counts, page, n_days, day_idx, gpu_info, mm) = {
+            let (dark, turbo, reduced, scope, q_ms, th_cnt, arch_s, counts, page, n_days, day_idx, gpu_info, mm, scale) = {
                 let st = st_c.borrow();
                 let anchor = st.date_scope.primary_day().unwrap_or(st.tm_day);
                 let di = st.daily_stats.iter().position(|d| d.day_int >= anchor).unwrap_or(0);
@@ -432,20 +791,29 @@ pub fn build_and_run_window(
                     di,
                     st.gpu.clone(),
                     st.motion_mode(),
+                    st.ui_scale,
                 )
             };
             theme::apply_window_classes(&win_c, dark, turbo, !scope.is_all());
             if reduced { win_c.add_css_class("mode-reduced"); } else { win_c.remove_css_class("mode-reduced"); }
             configure_stack_transition(&content_stack, mm);
 
+            dpi_btn_lbl.set_text(&format!("{:.0}%", scale * 100.0));
+            st_dpi_lbl.set_text(&format!("DPI: {:.0}%", scale * 100.0));
+
             // Graphics/Motion pill
             mode_btn.remove_css_class("mode-toggle-gpu");
             mode_btn.remove_css_class("mode-toggle-turbo");
             mode_btn.remove_css_class("mode-toggle-tm");
+            let is_narrow = nt.get();
             match mm {
                 MotionMode::FluidGpu => {
                     mode_btn.add_css_class("mode-toggle-gpu");
-                    mode_btn.set_label(&format!("GPU · {}", gpu_info.renderer_name.to_uppercase()));
+                    mode_btn.set_label(&if is_narrow {
+                        "GPU".to_string()
+                    } else {
+                        format!("GPU · {}", gpu_info.renderer_name.to_uppercase())
+                    });
                 }
                 MotionMode::TurboLowPower => {
                     mode_btn.add_css_class("mode-toggle-turbo");
@@ -457,7 +825,7 @@ pub fn build_and_run_window(
                 }
             }
 
-            // Archive Calendar popover button
+            // Archive Calendar pill label & highlight
             scope_btn_lbl.set_text(&scope.label());
             scope_btn.remove_css_class("scope-pill-active");
             scope_btn.remove_css_class("scope-pill-tm");
@@ -466,23 +834,6 @@ pub fn build_and_run_window(
                 DateScope::Range { .. } => scope_btn.add_css_class("scope-pill-active"),
                 DateScope::SingleDay(_) | DateScope::AsOf(_) => scope_btn.add_css_class("scope-pill-tm"),
             }
-            let pop = gtk4::Popover::new();
-            let pop_c = pop.clone();
-            let sp_inner = sp_cal.clone();
-            let cal_widget = archive_calendar::build_archive_calendar_widget(
-                st_c.clone(),
-                Rc::new(move |sc| {
-                    pop_c.popdown();
-                    sp_inner(sc);
-                }),
-                true,
-            );
-            pop.set_child(Some(&cal_widget));
-            scope_btn.set_popover(Some(&pop));
-
-            // On This Day Bell popover
-            let otd_pop = overlays::build_on_this_day_popover(st_c.clone(), jd_otd.clone());
-            otd_btn.set_popover(Some(&otd_pop));
 
             // Temporal / Interval bar
             match scope {
@@ -551,8 +902,15 @@ pub fn build_and_run_window(
             }
 
             let (vt, vp) = match page {
-                AppPage::Feed => ("Home", format!("{} stories · {} posts", counts.stories, counts.posts + counts.archived_posts)),
-                AppPage::Search => ("Search & Filter", format!("{} indexed msgs", format_compact(counts.messages))),
+                AppPage::Feed => (
+                    "Home",
+                    format!(
+                        "{} stories · {} posts",
+                        format_compact(counts.stories),
+                        format_compact(counts.posts + counts.archived_posts)
+                    ),
+                ),
+                AppPage::Search => ("Search & Filter", format!("Hybrid FTS5 + Fuzzy · {}", format_compact(counts.messages))),
                 AppPage::Explore => ("Explore & Media Vault", format!("{} files · {}", format_compact(counts.media_total), format_bytes(counts.media_bytes))),
                 AppPage::Reels => ("Reels", "Video archive".into()),
                 AppPage::Messages => ("Messages", format!("{} threads · {} msgs", counts.threads, format_compact(counts.messages))),
@@ -562,6 +920,7 @@ pub fn build_and_run_window(
             };
             view_title.set_text(vt);
             view_pill.set_text(&vp);
+            view_pill.set_visible(!is_narrow);
             st_gpu_lbl.set_text(&gpu::gpu_badge_label(&gpu_info, turbo));
             st_query_lbl.set_text(&format!("Query: {q_ms:.1} ms"));
             st_rss_lbl.set_text(&format!("RSS: {:.0} MB", current_rss_mb()));
@@ -569,6 +928,154 @@ pub fn build_and_run_window(
             st_arch_lbl.set_text(&arch_s);
         })
     };
+
+    // Wire live DPI scaling callback
+    {
+        let st_c = state.clone();
+        let asl = apply_sidebar_layout.clone();
+        let rc = refresh_chrome.clone();
+        let fv = feed_view.clone();
+        let ev = explore_view.clone();
+        let mv = messages_view.clone();
+        let pv = profile_view.clone();
+        let w_sc = win.clone();
+        let ac_sc = auto_compact.clone();
+        let nt_sc = narrow_topbar.clone();
+        *on_scale_slot.borrow_mut() = Some(Rc::new(move |new_scale: f64| {
+            let s = clamp_ui_scale(new_scale);
+            {
+                let mut st = st_c.borrow_mut();
+                st.ui_scale = s;
+                st.config.ui_scale = s;
+                let _ = config::save_config(&st.config);
+            }
+            theme::apply_ui_scale(s);
+            let ww = w_sc.width();
+            if ww > 0 {
+                ac_sc.set(ww < theme::px(1140, s));
+                nt_sc.set(ww < theme::px(1020, s));
+            }
+            asl();
+            fv.apply_scale(s);
+            ev.apply_scale(s);
+            mv.apply_scale(s);
+            pv.apply_scale(s);
+            match st_c.borrow().current_page {
+                AppPage::Feed => fv.refresh(),
+                AppPage::Profile => pv.refresh(),
+                _ => {}
+            }
+            rc();
+        }));
+    }
+
+    // Dynamic Panel / Resize Presets Popover (lazy build on show)
+    let cycle_motion_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let toggle_theme_slot: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    {
+        let w_c = win.clone();
+        let st_c = state.clone();
+        let ts_c = toggle_sidebar_pref.clone();
+        let sp_dpi = scale_proxy.clone();
+        let cm_s = cycle_motion_slot.clone();
+        let tt_s = toggle_theme_slot.clone();
+        panel_pop.connect_show(move |pop| {
+            let card = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+            card.add_css_class("panel-menu-card");
+
+            let r_hdr = gtk4::Label::new(Some("Window Size & Mode"));
+            r_hdr.add_css_class("heading");
+            r_hdr.set_xalign(0.0);
+            card.append(&r_hdr);
+
+            let size_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+            for (lbl, ww, wh) in [
+                ("Compact", 1060, 680),
+                ("Standard", 1400, 880),
+                ("Wide", 1680, 980),
+            ] {
+                let b = gtk4::Button::with_label(lbl);
+                b.add_css_class("chip-btn");
+                b.set_hexpand(true);
+                let wc = w_c.clone();
+                let pc = pop.clone();
+                b.connect_clicked(move |_| {
+                    pc.popdown();
+                    if wc.is_fullscreen() {
+                        wc.unfullscreen();
+                    }
+                    if wc.is_maximized() {
+                        wc.unmaximize();
+                    }
+                    wc.set_default_size(ww, wh);
+                });
+                size_row.append(&b);
+            }
+            card.append(&size_row);
+
+            let act_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 5);
+            let fs_btn = gtk4::Button::with_label(if w_c.is_fullscreen() { "Exit Fullscreen" } else { "Fullscreen (F11)" });
+            fs_btn.add_css_class("ig-secondary-btn");
+            fs_btn.set_hexpand(true);
+            {
+                let wc = w_c.clone();
+                let pc = pop.clone();
+                fs_btn.connect_clicked(move |_| {
+                    pc.popdown();
+                    if wc.is_fullscreen() { wc.unfullscreen(); } else { wc.fullscreen(); }
+                });
+            }
+            let sb_btn = gtk4::Button::with_label("Toggle Rail");
+            sb_btn.add_css_class("ig-secondary-btn");
+            {
+                let ts = ts_c.clone();
+                let pc = pop.clone();
+                sb_btn.connect_clicked(move |_| {
+                    pc.popdown();
+                    ts();
+                });
+            }
+            act_row.append(&fs_btn);
+            act_row.append(&sb_btn);
+            card.append(&act_row);
+
+            let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+            card.append(&sep);
+
+            card.append(&build_dpi_controls_box(st_c.clone(), sp_dpi.clone()));
+
+            let sep2 = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+            card.append(&sep2);
+
+            let quick_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+            let t_btn = gtk4::Button::with_label(if st_c.borrow().config.dark_theme { "Light Theme" } else { "Dark Theme" });
+            t_btn.add_css_class("ig-secondary-btn");
+            t_btn.set_hexpand(true);
+            {
+                let tt = tt_s.clone();
+                let pc = pop.clone();
+                t_btn.connect_clicked(move |_| {
+                    pc.popdown();
+                    if let Some(ref f) = *tt.borrow() { f(); }
+                });
+            }
+            let m_btn = gtk4::Button::with_label("Cycle Motion");
+            m_btn.add_css_class("ig-secondary-btn");
+            {
+                let cm = cm_s.clone();
+                let pc = pop.clone();
+                m_btn.connect_clicked(move |_| {
+                    pc.popdown();
+                    if let Some(ref f) = *cm.borrow() { f(); }
+                });
+            }
+            quick_row.append(&t_btn);
+            quick_row.append(&m_btn);
+            card.append(&quick_row);
+
+            pop.set_child(Some(&card));
+        });
+    }
 
     let refresh_active_page: Rc<dyn Fn()> = {
         let st_c = state.clone();
@@ -602,12 +1109,11 @@ pub fn build_and_run_window(
     let switch_page: Rc<dyn Fn(AppPage, bool)> = {
         let st_c = state.clone();
         let stack = content_stack.clone();
-        let nav_buttons = nav_buttons.clone();
+        let nws = nav_widgets.clone();
         let rap = refresh_active_page.clone();
         let sv = search_view.clone();
         Rc::new(move |page: AppPage, from_keyboard: bool| {
             let mm = st_c.borrow().motion_mode();
-            // Instant on keyboard shortcuts (per animation audit rule #1: 100+ times/day!)
             if from_keyboard {
                 stack.set_transition_type(gtk4::StackTransitionType::None);
             } else {
@@ -630,8 +1136,12 @@ pub fn build_and_run_window(
             {
                 spring_fade_in(&child, mm);
             }
-            for (p, b) in nav_buttons.borrow().iter() {
-                if *p == page { b.add_css_class("nav-active"); } else { b.remove_css_class("nav-active"); }
+            for (p, nw) in nws.borrow().iter() {
+                if *p == page {
+                    nw.btn.add_css_class("nav-active");
+                } else {
+                    nw.btn.remove_css_class("nav-active");
+                }
             }
             rap();
             if page == AppPage::Search {
@@ -674,10 +1184,10 @@ pub fn build_and_run_window(
     }
 
     // Wire sidebar nav buttons
-    for (page, btn) in nav_buttons.borrow().iter() {
+    for (page, nw) in nav_widgets.borrow().iter() {
         let sp = switch_page.clone();
         let p = *page;
-        btn.connect_clicked(move |_| sp(p, false));
+        nw.btn.connect_clicked(move |_| sp(p, false));
     }
 
     // Graphics / Motion profile cycle: Fluid GPU -> Turbo -> Reduced Motion
@@ -709,6 +1219,7 @@ pub fn build_and_run_window(
             rc();
         })
     };
+    *cycle_motion_slot.borrow_mut() = Some(cycle_motion.clone());
     let cm_btn = cycle_motion.clone();
     mode_btn.connect_clicked(move |_| cm_btn());
 
@@ -811,6 +1322,7 @@ pub fn build_and_run_window(
             rap();
         })
     };
+    *toggle_theme_slot.borrow_mut() = Some(toggle_theme.clone());
     let tt_btn = toggle_theme.clone();
     theme_btn.connect_clicked(move |_| tt_btn());
 
@@ -968,6 +1480,7 @@ pub fn build_and_run_window(
         let ofd = open_folder_dialog.clone();
         let la_reb = load_archive_proxy.clone();
         let la_sw = load_archive_proxy.clone();
+        let sp_dpi = scale_proxy.clone();
         arch_btn.connect_clicked(move |_| {
             let st_r = st_c.clone();
             let lr = la_reb.clone();
@@ -981,21 +1494,35 @@ pub fn build_and_run_window(
                     lr(rp, true);
                 }),
                 Rc::new(move |path_str| lsw(PathBuf::from(path_str), false)),
+                sp_dpi.clone(),
             );
         });
     }
 
-    // Keyboard shortcuts (instant transitions per AUDIT.md rule #1!)
+    // Keyboard shortcuts (instant transitions!)
     let key = gtk4::EventControllerKey::new();
     let sp_k = switch_page.clone();
     let cm_k = cycle_motion.clone();
     let th_k = toggle_theme.clone();
     let sc_k = scope_proxy.clone();
+    let ts_k = toggle_sidebar_pref.clone();
+    let dpi_k = scale_proxy.clone();
+    let st_k = state.clone();
+    let w_k = win.clone();
     key.connect_key_pressed(move |_, k, _, mods| {
         let ctrl = mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK);
         let alt = mods.contains(gtk4::gdk::ModifierType::ALT_MASK);
+        let shift = mods.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+        if k == gtk4::gdk::Key::F11 {
+            if w_k.is_fullscreen() { w_k.unfullscreen(); } else { w_k.fullscreen(); }
+            return glib::Propagation::Stop;
+        }
         if ctrl && k == gtk4::gdk::Key::k {
             sp_k(AppPage::Search, true);
+            return glib::Propagation::Stop;
+        }
+        if ctrl && k == gtk4::gdk::Key::b {
+            ts_k();
             return glib::Propagation::Stop;
         }
         if ctrl && k == gtk4::gdk::Key::t {
@@ -1004,6 +1531,18 @@ pub fn build_and_run_window(
         }
         if ctrl && k == gtk4::gdk::Key::d {
             th_k();
+            return glib::Propagation::Stop;
+        }
+        if ctrl && (k == gtk4::gdk::Key::plus || k == gtk4::gdk::Key::equal || k == gtk4::gdk::Key::KP_Add) {
+            dpi_k(st_k.borrow().ui_scale + 0.10);
+            return glib::Propagation::Stop;
+        }
+        if ctrl && (k == gtk4::gdk::Key::minus || k == gtk4::gdk::Key::KP_Subtract) {
+            dpi_k(st_k.borrow().ui_scale - 0.10);
+            return glib::Propagation::Stop;
+        }
+        if ctrl && (k == gtk4::gdk::Key::parenright || (shift && k == gtk4::gdk::Key::_0)) {
+            dpi_k(1.0);
             return glib::Propagation::Stop;
         }
         if ctrl && k == gtk4::gdk::Key::_0 {
@@ -1026,6 +1565,41 @@ pub fn build_and_run_window(
         glib::Propagation::Proceed
     });
     win.add_controller(key);
+
+    // Lightweight responsive width observer (scale-aware breakpoints!)
+    {
+        let w_obs = win.clone();
+        let st_obs = state.clone();
+        let ac = auto_compact.clone();
+        let nt = narrow_topbar.clone();
+        let asl = apply_sidebar_layout.clone();
+        let rc = refresh_chrome.clone();
+        let last_key = Cell::new((0i32, 0i32));
+        glib::timeout_add_local(std::time::Duration::from_millis(220), move || {
+            let ww = w_obs.width();
+            let s = st_obs.borrow().ui_scale;
+            let key = (ww, (s * 100.0).round() as i32);
+            if ww > 0 && key != last_key.get() {
+                last_key.set(key);
+                let want_ac = ww < theme::px(1140, s);
+                let want_nt = ww < theme::px(1020, s);
+                let mut changed = false;
+                if want_ac != ac.get() {
+                    ac.set(want_ac);
+                    asl();
+                    changed = true;
+                }
+                if want_nt != nt.get() {
+                    nt.set(want_nt);
+                    changed = true;
+                }
+                if changed {
+                    rc();
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    }
 
     let st_close = state.clone();
     win.connect_close_request(move |_| {

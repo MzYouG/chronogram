@@ -21,6 +21,7 @@ pub struct ExploreView {
     total_avail: Rc<Cell<i64>>,
     load_more_btn: gtk4::Button,
     chip_buttons: Rc<RefCell<Vec<(MediaFilter, gtk4::Button)>>>,
+    tile_px: Rc<std::cell::Cell<i32>>,
     on_jump_day: Rc<dyn Fn(i32)>,
 }
 
@@ -97,20 +98,23 @@ impl ExploreView {
             chip_buttons.borrow_mut().push((mf, b));
         }
 
+        let tile_px = Rc::new(Cell::new(crate::ui::theme::px(186, state.borrow().ui_scale)));
         // Virtualized GtkGridView!
         let factory = gtk4::SignalListItemFactory::new();
-        factory.connect_setup(|_, obj| {
+        let tp_setup = tile_px.clone();
+        factory.connect_setup(move |_, obj| {
             let item = obj.downcast_ref::<gtk4::ListItem>().unwrap();
+            let sz = tp_setup.get();
             let overlay = gtk4::Overlay::new();
             overlay.add_css_class("media-tile");
             overlay.set_overflow(gtk4::Overflow::Hidden);
-            overlay.set_width_request(186);
-            overlay.set_height_request(186);
+            overlay.set_width_request(sz);
+            overlay.set_height_request(sz);
             let pic = gtk4::Picture::new();
             pic.set_can_shrink(true);
             pic.set_content_fit(gtk4::ContentFit::Cover);
-            pic.set_width_request(186);
-            pic.set_height_request(186);
+            pic.set_width_request(sz);
+            pic.set_height_request(sz);
             overlay.set_child(Some(&pic));
 
             let badge = gtk4::Label::new(None);
@@ -134,6 +138,7 @@ impl ExploreView {
 
         let items_bind = items.clone();
         let st_bind = state.clone();
+        let tp_bind = tile_px.clone();
         factory.connect_bind(move |_, obj| {
             let item = obj.downcast_ref::<gtk4::ListItem>().unwrap();
             let pos = item.position() as usize;
@@ -143,6 +148,11 @@ impl ExploreView {
             let Some(pic) = ov.child().and_downcast::<gtk4::Picture>() else {
                 return;
             };
+            let sz = tp_bind.get();
+            ov.set_width_request(sz);
+            ov.set_height_request(sz);
+            pic.set_width_request(sz);
+            pic.set_height_request(sz);
             let badge = pic.next_sibling().and_downcast::<gtk4::Label>();
             let date_lbl = badge.as_ref().and_then(|b| b.next_sibling()).and_downcast::<gtk4::Label>();
 
@@ -270,6 +280,7 @@ impl ExploreView {
             total_avail,
             load_more_btn,
             chip_buttons,
+            tile_px,
             on_jump_day,
         });
 
@@ -325,6 +336,17 @@ impl ExploreView {
 
         let _ = (&view.parent, &view.on_jump_day);
         view
+    }
+
+    pub fn apply_scale(&self, scale: f64) {
+        self.tile_px.set(crate::ui::theme::px(186, scale));
+        let n = self.store.n_items();
+        if n > 0 {
+            let copy = self.items.borrow().clone();
+            let labels: Vec<String> = (0..copy.len()).map(|i| i.to_string()).collect();
+            let refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
+            self.store.splice(0, n, &refs);
+        }
     }
 
     pub fn refresh(&self) {

@@ -1,5 +1,6 @@
 pub mod queries;
 pub mod schema;
+pub mod search_engine;
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, params};
@@ -35,7 +36,8 @@ pub fn open_reader(db_path: &Path) -> Result<Connection> {
          PRAGMA cache_size=-16000;
          PRAGMA mmap_size=67108864;
          PRAGMA busy_timeout=3000;
-         PRAGMA query_only=OFF;",
+         PRAGMA query_only=OFF;
+         CREATE INDEX IF NOT EXISTS idx_msg_kind_ts ON messages(msg_kind, ts_sec DESC, is_me);",
     )?;
     Ok(conn)
 }
@@ -145,7 +147,8 @@ pub fn rebuild_derived_tables(conn: &Connection) -> Result<()> {
 
     // Rebuild external-content FTS5 indexes in bulk (blazing fast)
     conn.execute_batch(
-        "INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+        "CREATE INDEX IF NOT EXISTS idx_msg_kind_ts ON messages(msg_kind, ts_sec DESC, is_me);
+         INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
          INSERT INTO activity_fts(activity_fts) VALUES('rebuild');
          INSERT INTO posts_fts(posts_fts) VALUES('rebuild');
          ANALYZE;",

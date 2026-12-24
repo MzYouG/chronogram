@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 pub struct FeedView {
     pub root: gtk4::ScrolledWindow,
+    clamp: libadwaita::Clamp,
     content: gtk4::Box,
     parent: gtk4::Window,
     state: Rc<RefCell<AppState>>,
@@ -31,16 +32,20 @@ impl FeedView {
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .build();
         let outer = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
-        outer.set_margin_start(22);
-        outer.set_margin_end(22);
+        outer.set_margin_start(20);
+        outer.set_margin_end(20);
         outer.set_margin_top(16);
         outer.set_margin_bottom(28);
-        outer.set_halign(gtk4::Align::Center);
-        outer.set_width_request(760);
-        scroll.set_child(Some(&outer));
+        let clamp = libadwaita::Clamp::builder()
+            .maximum_size(crate::ui::theme::px(780, state.borrow().ui_scale))
+            .tightening_threshold(520)
+            .child(&outer)
+            .build();
+        scroll.set_child(Some(&clamp));
 
         Self {
             root: scroll,
+            clamp,
             content: outer,
             parent,
             state,
@@ -48,6 +53,10 @@ impl FeedView {
             on_open_thread,
             on_apply_scope,
         }
+    }
+
+    pub fn apply_scale(&self, scale: f64) {
+        self.clamp.set_maximum_size(crate::ui::theme::px(780, scale));
     }
 
     pub fn refresh(&self) {
@@ -197,9 +206,10 @@ impl FeedView {
             ring_outer.add_css_class(if is_tm { "story-ring-tm" } else { "story-ring-outer" });
             let ring_inner = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
             ring_inner.add_css_class("story-ring-inner");
+            let ring_sz = crate::ui::theme::px(58, self.state.borrow().ui_scale);
             let pic = gtk4::Picture::new();
-            pic.set_width_request(58);
-            pic.set_height_request(58);
+            pic.set_width_request(ring_sz);
+            pic.set_height_request(ring_sz);
             pic.set_content_fit(gtk4::ContentFit::Cover);
             pic.set_can_shrink(true);
             pic.add_css_class("story-avatar-round");
@@ -261,11 +271,12 @@ impl FeedView {
         let prof_card = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
         prof_card.add_css_class("ig-card");
         prof_card.add_css_class("ig-card-tm");
-        let av = make_avatar_monogram(&snap.profile.username, 60);
+        let av_sz = crate::ui::theme::px(60, self.state.borrow().ui_scale);
+        let av = make_avatar_monogram(&snap.profile.username, av_sz);
         if let Some(ref photo) = snap.profile.profile_photo_abs {
             let p_pic = gtk4::Picture::new();
-            p_pic.set_width_request(60);
-            p_pic.set_height_request(60);
+            p_pic.set_width_request(av_sz);
+            p_pic.set_height_request(av_sz);
             p_pic.set_content_fit(gtk4::ContentFit::Cover);
             p_pic.set_can_shrink(true);
             p_pic.add_css_class("story-avatar-round");
@@ -631,7 +642,7 @@ impl FeedView {
         } else {
             self.state.borrow().meta.owner_username.clone()
         };
-        hdr.append(&make_avatar_monogram(&owner, 32));
+        hdr.append(&make_avatar_monogram(&owner, crate::ui::theme::px(32, self.state.borrow().ui_scale)));
         let htxt = gtk4::Box::new(gtk4::Orientation::Vertical, 1);
         htxt.set_hexpand(true);
         let u_lbl = gtk4::Label::new(Some(&format!("@{owner}")));

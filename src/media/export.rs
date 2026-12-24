@@ -113,13 +113,15 @@ pub fn export_day_digest_markdown(digest: &DayDigestExport, out_path: &Path) -> 
 }
 
 pub fn export_search_results_csv(results: &[SearchResult], out_path: &Path) -> Result<()> {
-    let mut csv = String::from("type,date,timestamp,title,subtitle,snippet,url,media_path\n");
+    let mut csv = String::from("type,match_kind,score,date,timestamp,title,subtitle,snippet,url,media_path\n");
     for r in results {
         let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\"").replace('\n', " "));
         writeln!(
             csv,
-            "{},{},{},{},{},{},{},{}",
+            "{},{},{:.3},{},{},{},{},{},{},{}",
             esc(&r.entity_type),
+            esc(r.match_kind.as_str()),
+            r.score,
             day_int_to_string(r.day_int),
             r.ts_sec,
             esc(&r.title),

@@ -4,6 +4,25 @@ use sha1::{Digest, Sha1};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+fn default_ui_scale() -> f64 {
+    1.0
+}
+
+fn default_search_fuzzy_mode() -> String {
+    "hybrid".to_string()
+}
+
+fn default_search_sort_mode() -> String {
+    "relevance".to_string()
+}
+
+pub fn clamp_ui_scale(s: f64) -> f64 {
+    if !s.is_finite() {
+        return 1.0;
+    }
+    ((s.clamp(0.75, 1.75)) * 100.0).round() / 100.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub active_archive: Option<String>,
@@ -17,6 +36,14 @@ pub struct AppConfig {
     pub autoplay_reels: bool,
     pub muted_default: bool,
     pub reduced_motion: bool,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f64,
+    #[serde(default)]
+    pub sidebar_compact: bool,
+    #[serde(default = "default_search_fuzzy_mode")]
+    pub search_fuzzy_mode: String,
+    #[serde(default = "default_search_sort_mode")]
+    pub search_sort_mode: String,
 }
 
 impl Default for AppConfig {
@@ -33,6 +60,10 @@ impl Default for AppConfig {
             autoplay_reels: false,
             muted_default: false,
             reduced_motion: false,
+            ui_scale: 1.0,
+            sidebar_compact: false,
+            search_fuzzy_mode: default_search_fuzzy_mode(),
+            search_sort_mode: default_search_sort_mode(),
         }
     }
 }

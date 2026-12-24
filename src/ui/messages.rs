@@ -27,8 +27,12 @@ pub struct MessagesView {
     only_groups: Rc<Cell<bool>>,
     thread_search: gtk4::SearchEntry,
     thread_count_lbl: gtk4::Label,
+    left_pane: gtk4::Box,
     left_stack: gtk4::Stack,
     search_results_box: gtk4::Box,
+    dm_filter_row: gtk4::Box,
+    dm_quick_filter: Rc<RefCell<String>>,
+    dm_fuzzy_mode: Rc<Cell<SearchFuzzyMode>>,
     search_debounce: Rc<RefCell<Option<glib::SourceId>>>,
 
     // Right chat pane
@@ -71,10 +75,11 @@ impl MessagesView {
         root.set_hexpand(true);
         root.set_vexpand(true);
 
+        let init_scale = state.borrow().ui_scale;
         // === LEFT PANE: THREAD LIST + UNIFIED MESSAGE-CONTENT SEARCH ===
         let left = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
         left.add_css_class("dm-pane-list");
-        left.set_width_request(374);
+        left.set_width_request(crate::ui::theme::px(404, init_scale).min(460));
         left.set_margin_top(12);
         left.set_margin_bottom(8);
 
@@ -96,10 +101,38 @@ impl MessagesView {
 
         let thread_search = gtk4::SearchEntry::new();
         thread_search.add_css_class("ig-search");
-        thread_search.set_placeholder_text(Some("Search people & message content..."));
+        thread_search.set_placeholder_text(Some("Search people, typos & message content..."));
         thread_search.set_margin_start(10);
         thread_search.set_margin_end(10);
         left.append(&thread_search);
+
+        // Quick search filter strip (shown automatically when typing in DM search)
+        let dm_filter_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        dm_filter_row.set_margin_start(10);
+        dm_filter_row.set_margin_end(10);
+        dm_filter_row.set_visible(false);
+        let dm_quick_filter = Rc::new(RefCell::new("all".to_string()));
+        let dm_fuzzy_mode = Rc::new(Cell::new(SearchFuzzyMode::Hybrid));
+        let dm_qf_refs: Rc<RefCell<Vec<(String, gtk4::Button)>>> = Rc::new(RefCell::new(Vec::new()));
+        for (k, lbl) in [
+            ("all", "All"),
+            ("media", "Media"),
+            ("audio", "Voice"),
+            ("link", "Links"),
+            ("sent", "Sent"),
+        ] {
+            let b = gtk4::Button::with_label(lbl);
+            b.add_css_class("chip-btn");
+            if k == "all" { b.add_css_class("chip-active"); }
+            dm_filter_row.append(&b);
+            dm_qf_refs.borrow_mut().push((k.to_string(), b));
+        }
+        let dm_fz_btn = gtk4::Button::with_label("~Fuzzy");
+        dm_fz_btn.add_css_class("search-seg-btn");
+        dm_fz_btn.add_css_class("seg-active");
+        dm_fz_btn.set_tooltip_text(Some("Toggle fuzzy typo tolerance"));
+        dm_filter_row.append(&dm_fz_btn);
+        left.append(&dm_filter_row);
 
         let t_chip_sc = gtk4::ScrolledWindow::builder()
             .vscrollbar_policy(gtk4::PolicyType::Never)
@@ -229,8 +262,8 @@ impl MessagesView {
 
         let chat_search = gtk4::SearchEntry::new();
         chat_search.add_css_class("ig-search");
-        chat_search.set_placeholder_text(Some("Find in chat..."));
-        chat_search.set_width_request(168);
+        chat_search.set_placeholder_text(Some("Find in chat (fuzzy)..."));
+        chat_search.set_width_request(crate::ui::theme::px(168, init_scale));
 
         let match_lbl = gtk4::Label::new(Some(""));
         match_lbl.add_css_class("ig-muted");
@@ -602,7 +635,7 @@ impl MessagesView {
         // === RIGHT SLIDE-IN DRAWER: CHAT DETAILS & SHARED MEDIA (IG `ⓘ`) ===
         let drawer = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
         drawer.add_css_class("dm-drawer");
-        drawer.set_width_request(310);
+        drawer.set_width_request(crate::ui::theme::px(310, init_scale));
         drawer.set_visible(false);
         let drawer_sc = gtk4::ScrolledWindow::builder().vexpand(true).build();
         let drawer_content = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
@@ -624,8 +657,12 @@ impl MessagesView {
             only_groups: Rc::new(Cell::new(false)),
             thread_search,
             thread_count_lbl,
+            left_pane: left,
             left_stack,
             search_results_box,
+            dm_filter_row,
+            dm_quick_filter,
+            dm_fuzzy_mode,
             search_debounce: Rc::new(RefCell::new(None)),
             chat_title_lbl,
             chat_sub_lbl,
@@ -729,20 +766,58 @@ impl MessagesView {
             vsort.refresh_threads();
         });
 
-        // Unified left search bar: debounced 90ms searches BOTH Conversations AND Message Content (FTS5)!
+        // DM quick search filter chips & fuzzy toggle
+        for (k, btn) in dm_qf_refs.borrow().iter() {
+            let vc = view.clone();
+            let ks = k.clone();
+            let refs = dm_qf_refs.clone();
+            btn.connect_clicked(move |_| {
+                *vc.dm_quick_filter.borrow_mut() = ks.clone();
+                for (ck, cb) in refs.borrow().iter() {
+                    if ck == &ks { cb.add_css_class("chip-active"); } else { cb.remove_css_class("chip-active"); }
+                }
+                if !vc.thread_search.text().trim().is_empty() {
+                    vc.run_unified_dm_search();
+                }
+            });
+        }
+        {
+            let vc = view.clone();
+            let fb = dm_fz_btn.clone();
+            dm_fz_btn.connect_clicked(move |_| {
+                let next = match vc.dm_fuzzy_mode.get() {
+                    SearchFuzzyMode::Hybrid => SearchFuzzyMode::Strict,
+                    _ => SearchFuzzyMode::Hybrid,
+                };
+                vc.dm_fuzzy_mode.set(next);
+                if next == SearchFuzzyMode::Strict {
+                    fb.remove_css_class("seg-active");
+                } else {
+                    fb.add_css_class("seg-active");
+                }
+                if !vc.thread_search.text().trim().is_empty() {
+                    vc.run_unified_dm_search();
+                }
+                vc.run_in_chat_search();
+            });
+        }
+
+        // Unified left search bar: debounced 120ms searches BOTH Conversations AND Message Content (Hybrid FTS5 + Fuzzy)!
         let vts = view.clone();
         view.thread_search.connect_search_changed(move |_| {
             if let Some(id) = vts.search_debounce.borrow_mut().take() {
                 id.remove();
             }
             let vc = vts.clone();
-            let sid = glib::timeout_add_local_once(std::time::Duration::from_millis(90), move || {
+            let sid = glib::timeout_add_local_once(std::time::Duration::from_millis(120), move || {
                 *vc.search_debounce.borrow_mut() = None;
                 let q = vc.thread_search.text().trim().to_string();
                 if q.is_empty() {
+                    vc.dm_filter_row.set_visible(false);
                     vc.left_stack.set_visible_child_name("threads");
                     vc.refresh_threads();
                 } else {
+                    vc.dm_filter_row.set_visible(true);
                     vc.left_stack.set_visible_child_name("search");
                     vc.run_unified_dm_search();
                 }
@@ -871,7 +946,13 @@ impl MessagesView {
         self.thread_store.splice(0, old, &refs);
     }
 
-    /// Direct unified Instagram-style DM search: matches BOTH Conversations AND Message Content (FTS5)!
+    pub fn apply_scale(&self, scale: f64) {
+        self.left_pane.set_width_request(crate::ui::theme::px(404, scale).min(460));
+        self.drawer.set_width_request(crate::ui::theme::px(310, scale));
+        self.chat_search.set_width_request(crate::ui::theme::px(168, scale));
+    }
+
+    /// Direct unified Instagram-style DM search: matches BOTH fuzzy Conversations AND Hybrid FTS5+Fuzzy Message Content!
     fn run_unified_dm_search(self: &Rc<Self>) {
         let q = self.thread_search.text().trim().to_string();
         while let Some(c) = self.search_results_box.first_child() {
@@ -880,7 +961,17 @@ impl MessagesView {
         if q.is_empty() {
             return;
         }
-        let (matching_threads, msg_hits, dur_ms) = {
+        let qf = self.dm_quick_filter.borrow().clone();
+        let fz = self.dm_fuzzy_mode.get();
+        let extra = SearchFilter {
+            has_media: qf == "media",
+            has_audio: qf == "audio",
+            has_link: qf == "link",
+            direction: if qf == "sent" { DirectionFilter::Sent } else { DirectionFilter::All },
+            fuzzy_mode: fz,
+            ..Default::default()
+        };
+        let (matching_threads, msg_hits, fuzzy_exps, dur_ms) = {
             let mut st = self.state.borrow_mut();
             let scope = st.date_scope;
             let Some(ref conn) = st.reader else { return };
@@ -895,10 +986,11 @@ impl MessagesView {
                 scope,
                 25,
             );
-            let (hits, dur) = queries::search_dm_content(conn, &q, scope, 80);
-            let ms = dur.as_secs_f64() * 1000.0;
+            let (hits, exps, ms) = crate::db::search_engine::search_dm_unified(
+                conn, &q, scope, fz, &extra, 90,
+            );
             st.last_query_ms = ms;
-            (ths, hits, ms)
+            (ths, hits, exps, ms)
         };
 
         self.thread_count_lbl.set_text(&format!(
@@ -906,6 +998,28 @@ impl MessagesView {
             matching_threads.len(),
             msg_hits.len()
         ));
+
+        if !fuzzy_exps.is_empty() {
+            let f_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+            f_row.set_margin_start(10);
+            f_row.set_margin_end(10);
+            let note = gtk4::Label::new(Some("Fuzzy:"));
+            note.add_css_class("ig-muted");
+            f_row.append(&note);
+            for (typed, corr) in fuzzy_exps.iter().take(3) {
+                let b = gtk4::Button::with_label(&format!("{typed}→{corr}"));
+                b.add_css_class("search-fuzzy-btn");
+                let vc = self.clone();
+                let ts = typed.clone();
+                let cs = corr.clone();
+                b.connect_clicked(move |_| {
+                    let cur = vc.thread_search.text().to_string();
+                    vc.thread_search.set_text(&cur.replace(&ts, &cs));
+                });
+                f_row.append(&b);
+            }
+            self.search_results_box.append(&f_row);
+        }
 
         // Section 1: Matching Conversations
         let s1 = gtk4::Label::new(Some(&format!("CONVERSATIONS ({})", matching_threads.len())));
@@ -959,6 +1073,13 @@ impl MessagesView {
             return;
         }
 
+        let dark = self.state.borrow().config.dark_theme;
+        let (hl_bg, hl_fg) = if dark {
+            ("rgba(10, 132, 255, 0.34)", "#ffffff")
+        } else {
+            ("rgba(0, 122, 255, 0.20)", "#0a3f8f")
+        };
+
         for h in msg_hits {
             let btn = gtk4::Button::new();
             btn.add_css_class("dm-hit-row");
@@ -970,6 +1091,11 @@ impl MessagesView {
             tl.set_hexpand(true);
             tl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
             tl.add_css_class("heading");
+            if h.match_kind == SearchMatchKind::Fuzzy {
+                let fb = gtk4::Label::new(Some(&format!("~{:.0}%", h.score * 100.0)));
+                fb.add_css_class("badge-fuzzy");
+                top.append(&fb);
+            }
             let dl = gtk4::Label::new(Some(&day_int_to_short(h.day_int)));
             dl.add_css_class("ig-muted");
             dl.add_css_class("tabular");
@@ -977,7 +1103,18 @@ impl MessagesView {
             top.append(&dl);
 
             let who = if h.is_me { "You" } else { h.sender.as_str() };
-            let snip = gtk4::Label::new(Some(&format!("{who}: {}", h.snippet)));
+            let snip = gtk4::Label::new(None);
+            let hl_snip = crate::db::search_engine::highlight_snippet_markup(
+                &h.snippet,
+                &h.matched_terms,
+                hl_bg,
+                hl_fg,
+            );
+            snip.set_markup(&format!(
+                "<b>{}:</b> {}",
+                crate::db::search_engine::escape_markup(who),
+                hl_snip
+            ));
             snip.set_xalign(0.0);
             snip.set_wrap(true);
             snip.set_lines(2);
@@ -1064,13 +1201,17 @@ impl MessagesView {
 
     pub fn open_thread(self: &Rc<Self>, th: ThreadSummary, jump_day: Option<i32>) {
         self.chat_title_lbl.set_text(&th.title);
+        let msg_word = if th.message_count == 1 { "msg" } else { "msgs" };
+        let date_span = if th.first_day == th.last_day || th.first_day <= 0 {
+            day_int_to_short(th.last_day)
+        } else {
+            format!("{} – {}", day_int_to_short(th.first_day), day_int_to_short(th.last_day))
+        };
         self.chat_sub_lbl.set_text(&format!(
-            "{} msgs · {} media · {} voice · {}..{}",
+            "{} {msg_word} · {} media · {} voice · {date_span}",
             format_compact(th.message_count),
             th.media_count,
             th.audio_count,
-            day_int_to_short(th.first_day),
-            day_int_to_short(th.last_day)
         ));
         self.highlighted_msg_id.set(None);
         self.match_hits.borrow_mut().clear();
@@ -1105,9 +1246,10 @@ impl MessagesView {
         let hits = {
             let st = self.state.borrow();
             let scope = if self.peek_future.get() { DateScope::AllHistory } else { st.date_scope };
+            let fz = self.dm_fuzzy_mode.get();
             st.reader
                 .as_ref()
-                .map(|c| queries::search_in_thread_ids(c, tid, &q, scope, 250))
+                .map(|c| crate::db::search_engine::search_in_thread_hybrid(c, tid, &q, scope, fz, 250))
                 .unwrap_or_default()
         };
         let n = hits.len();
