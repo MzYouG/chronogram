@@ -1,4 +1,6 @@
+#[cfg(not(windows))]
 use std::fs;
+#[cfg(not(windows))]
 use std::path::Path;
 
 #[derive(Debug, Clone)]

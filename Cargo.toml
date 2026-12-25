@@ -3,6 +3,10 @@ name = "chronogram"
 version = "0.1.0"
 edition = "2024"
 description = "Fast, low-memory Linux & Windows native Instagram archive viewer & Time Machine"
+repository = "https://github.com/MzYouG/chronogram"
+readme = "README.md"
+keywords = ["instagram", "archive", "gtk4", "sqlite", "time-machine"]
+categories = ["multimedia", "visualization"]
 
 [dependencies]
 gtk4 = { version = "0.11", features = ["v4_16"] }

@@ -2175,6 +2175,7 @@ pub fn load_posts_scoped(
         .unwrap_or_default()
 }
 
+#[allow(dead_code)]
 pub fn load_media_page_scoped(
     conn: &Connection,
     archive_root: &str,

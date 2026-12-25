@@ -91,3 +91,24 @@ pub fn configure_stack_transition(stack: &gtk4::Stack, mode: MotionMode) {
         }
     }
 }
+
+/// Critically damped opacity transition for gallery mode/album switches (reads current opacity
+/// so rapid clicks stay interruptible with zero jumps; instant in Turbo Low-Power mode).
+pub fn spring_view_swap(widget: &impl IsA<gtk4::Widget>, mode: MotionMode) {
+    if mode == MotionMode::TurboLowPower || !animations_enabled(mode) {
+        widget.set_opacity(1.0);
+        return;
+    }
+    let w_clone = widget.clone().upcast::<gtk4::Widget>();
+    let cur = w_clone.opacity();
+    let from = if !(0.05..0.95).contains(&cur) { 0.0 } else { cur };
+    w_clone.set_opacity(from);
+    let target = adw::CallbackAnimationTarget::new(move |val| {
+        w_clone.set_opacity(val.clamp(0.0, 1.0));
+    });
+    let stiffness = if mode == MotionMode::ReducedMotion { 480.0 } else { 360.0 };
+    let params = adw::SpringParams::new(1.0, 1.0, stiffness);
+    let anim = adw::SpringAnimation::new(widget, from, 1.0, params, target);
+    anim.set_epsilon(0.005);
+    anim.play();
+}

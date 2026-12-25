@@ -160,8 +160,8 @@ impl ThumbCache {
             job_gen,
         };
         if let Ok(mut jobs) = self.queue.jobs.lock() {
-            // LIFO prioritization so currently visible scrolled viewport items load first!
-            if jobs.len() > 160 {
+            // Bound queue size while keeping an entire initial 180-item page intact!
+            if jobs.len() > 420 {
                 jobs.pop_front();
             }
             jobs.push_back(job);

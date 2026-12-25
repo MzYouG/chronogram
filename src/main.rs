@@ -175,8 +175,8 @@ fn main() {
         println!("Bench FTS5 'bonjour': {} hits in {:?}", res.len(), t2.elapsed());
 
         let t2b = std::time::Instant::now();
-        let (res2, _) = db::queries::global_search(&conn, &meta.archive_root, "bejaia", "all", None, None, 100);
-        println!("Bench FTS5 'bejaia': {} hits in {:?}", res2.len(), t2b.elapsed());
+        let (res2, _) = db::queries::global_search(&conn, &meta.archive_root, "weekend", "all", None, None, 100);
+        println!("Bench FTS5 'weekend': {} hits in {:?}", res2.len(), t2b.elapsed());
 
         let fz_resp = db::search_engine::hybrid_search(
             &conn,
@@ -356,7 +356,7 @@ fn run_10_year_scale_test() {
         drop(pc);
 
         let words = [
-            "bonjour", "alger", "bejaia", "coffee", "weekend", "photo", "concert", "football",
+            "bonjour", "paris", "london", "coffee", "weekend", "photo", "concert", "football",
             "coding", "rust", "linux", "sunset", "memory", "birthday", "travel", "music",
         ];
         let mut m_stmt = tx

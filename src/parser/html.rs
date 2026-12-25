@@ -603,16 +603,16 @@ mod tests {
 
     #[test]
     fn test_username_from_url() {
-        assert_eq!(username_from_url("https://www.instagram.com/_u/kar.yn/"), "kar.yn");
-        assert_eq!(username_from_url("https://www.instagram.com/stories/bihman.exe/12345"), "bihman.exe");
-        assert_eq!(username_from_url("https://www.instagram.com/oussbytheway/"), "oussbytheway");
+        assert_eq!(username_from_url("https://www.instagram.com/_u/alice.dev/"), "alice.dev");
+        assert_eq!(username_from_url("https://www.instagram.com/stories/demo.user/12345"), "demo.user");
+        assert_eq!(username_from_url("https://www.instagram.com/bob_sample/"), "bob_sample");
     }
 
     #[test]
     fn test_mojibake_and_fts_sanitize() {
         let mojibake = "caf\u{00c3}\u{00a9}";
         assert_eq!(crate::parser::json::fix_meta_mojibake(mojibake), "café");
-        let q = crate::db::queries::sanitize_fts_query("bejaia: \"hello-world\"!");
-        assert!(q.contains("\"bejaia\"*"));
+        let q = crate::db::queries::sanitize_fts_query("summer: \"hello-world\"!");
+        assert!(q.contains("\"summer\"*"));
     }
 }

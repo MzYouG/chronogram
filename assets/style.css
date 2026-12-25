@@ -987,14 +987,18 @@ menubutton.ig-secondary-btn > button {
 .av-sz-lg { font-size: 22px; }
 .av-sz-xl { font-size: 38px; }
 
-/* Explore Media Tiles */
+/* Explore Media Tiles — crisp iOS Photos mosaic with instant press feedback */
 .media-tile {
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
   padding: 0;
-  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
-              border-color 140ms ease;
+  transition: transform 95ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 120ms ease-out;
+}
+
+.ig-light .media-tile {
+  border-color: rgba(0, 0, 0, 0.06);
 }
 
 .media-tile:hover {
@@ -1002,7 +1006,7 @@ menubutton.ig-secondary-btn > button {
 }
 
 .media-tile:active {
-  transform: scale(0.975);
+  transform: scale(0.96);
 }
 
 .media-badge {
@@ -1024,6 +1028,268 @@ menubutton.ig-secondary-btn > button {
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
+}
+
+.media-badge-cam {
+  background-color: rgba(255, 159, 10, 0.92);
+  color: #000000;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.media-badge-upload {
+  background-color: rgba(10, 132, 255, 0.90);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.media-badge-fx {
+  background-color: rgba(191, 90, 242, 0.90);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.media-badge-reshare {
+  background-color: rgba(255, 55, 95, 0.90);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+/* iOS Photos Gallery: Segmented Switcher, Album Cards, People Rings & Capture Split */
+.ios-seg-bar {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 3px;
+}
+
+button.ios-seg-btn,
+.ios-seg-btn {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 9px;
+  padding: 5px 13px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: transform 95ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 130ms ease-out,
+              color 130ms ease-out;
+}
+
+button.ios-seg-btn:hover,
+.ios-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+button.ios-seg-btn:active,
+.ios-seg-btn:active {
+  transform: scale(0.96);
+}
+
+.ig-dark button.ios-seg-btn.ios-seg-active,
+.ig-dark .ios-seg-btn.ios-seg-active {
+  background-color: #f5f5f7;
+  color: #000000;
+  font-weight: 700;
+}
+
+.ig-light button.ios-seg-btn.ios-seg-active,
+.ig-light .ios-seg-btn.ios-seg-active {
+  background-color: #111115;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.ios-section-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+button.ios-album-card,
+.ios-album-card {
+  background-color: var(--bg-card);
+  background-image: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 0px;
+  box-shadow: none;
+  transition: transform 110ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 140ms ease-out;
+}
+
+button.ios-album-card:hover,
+.ios-album-card:hover {
+  border-color: var(--border-strong);
+}
+
+button.ios-album-card:active,
+.ios-album-card:active {
+  transform: scale(0.97);
+}
+
+.ios-album-scrim {
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.0) 35%, rgba(0, 0, 0, 0.78) 100%);
+  padding: 10px 11px;
+}
+
+.ios-album-title {
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.ios-album-count {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+button.ios-person-btn,
+.ios-person-btn {
+  background: transparent;
+  background-image: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  border-radius: 16px;
+  padding: 10px 8px;
+  transition: transform 130ms cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 130ms ease-out,
+              border-color 130ms ease-out;
+}
+
+button.ios-person-btn:hover,
+.ios-person-btn:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-subtle);
+  transform: scale(1.03);
+}
+
+button.ios-person-btn:active,
+.ios-person-btn:active {
+  transform: scale(0.95);
+}
+
+button.ios-person-btn:focus,
+button.ios-capture-stat:focus {
+  outline: none;
+}
+
+.ios-person-ring {
+  padding: 2.5px;
+  border-radius: 999px;
+  border: 2px solid var(--border-strong);
+}
+
+.ios-person-ring-me {
+  padding: 2.5px;
+  border-radius: 999px;
+  background-image: linear-gradient(45deg, #feda75 0%, #fa7e1e 25%, #d62976 50%, #962fbf 75%, #4f5bd5 100%);
+}
+
+button.ios-capture-stat,
+.ios-capture-stat {
+  background-color: var(--bg-card);
+  background-image: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  padding: 12px 14px;
+  box-shadow: none;
+  transition: transform 100ms cubic-bezier(0.23, 1, 0.32, 1),
+              border-color 130ms ease-out;
+}
+
+button.ios-capture-stat:hover,
+.ios-capture-stat:hover {
+  border-color: var(--border-strong);
+}
+
+button.ios-capture-stat:active,
+.ios-capture-stat:active {
+  transform: scale(0.97);
+}
+
+.ios-capture-hero {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+
+.ios-capture-dot {
+  border-radius: 999px;
+  min-width: 9px;
+  min-height: 9px;
+}
+
+.ios-dot-cam { background-color: #ff9f0a; }
+.ios-dot-upload { background-color: #0a84ff; }
+.ios-dot-fx { background-color: #bf5af2; }
+.ios-dot-reshare { background-color: #ff375f; }
+.ios-dot-dm { background-color: #30d158; }
+
+.ios-audio-tile {
+  background-color: var(--bg-elevated);
+  padding: 10px;
+}
+
+.ios-album-empty {
+  background-color: var(--bg-elevated);
+}
+
+.ios-detail-header {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.ios-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-density-btn {
+  min-width: 28px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mode-turbo .ios-album-card:active,
+.mode-turbo .ios-person-btn:hover,
+.mode-turbo .ios-person-btn:active,
+.mode-turbo .ios-seg-btn:active,
+.mode-turbo .ios-capture-stat:active {
+  transform: none;
+}
+
+.mode-reduced .ios-album-card:active,
+.mode-reduced .ios-person-btn:hover,
+.mode-reduced .ios-person-btn:active,
+.mode-reduced .ios-seg-btn:active,
+.mode-reduced .ios-capture-stat:active {
+  transform: none;
 }
 
 /* Instagram Archive Calendar (thumbnails inside day cells + interval highlight!) */
@@ -1345,6 +1611,7 @@ gridview.ig-clean-grid > child:selected {
 }
 .mode-turbo .nav-btn:active,
 .mode-turbo .chip-btn:active,
+.mode-turbo .media-tile:active,
 .mode-turbo .ig-primary-btn:active,
 .mode-turbo .ig-secondary-btn:active,
 .mode-turbo .win-ctrl-btn:active,

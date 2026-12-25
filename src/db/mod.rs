@@ -1,3 +1,4 @@
+pub mod gallery;
 pub mod queries;
 pub mod schema;
 pub mod search_engine;
@@ -37,7 +38,11 @@ pub fn open_reader(db_path: &Path) -> Result<Connection> {
          PRAGMA mmap_size=67108864;
          PRAGMA busy_timeout=3000;
          PRAGMA query_only=OFF;
-         CREATE INDEX IF NOT EXISTS idx_msg_kind_ts ON messages(msg_kind, ts_sec DESC, is_me);",
+         CREATE INDEX IF NOT EXISTS idx_msg_kind_ts ON messages(msg_kind, ts_sec DESC, is_me);
+         CREATE INDEX IF NOT EXISTS idx_msg_media ON messages(media_id, is_me, msg_kind) WHERE media_id IS NOT NULL;
+         DROP INDEX IF EXISTS idx_msg_sender_media;
+         CREATE INDEX IF NOT EXISTS idx_msg_sender_media_v2 ON messages(is_me, sender, msg_kind, media_path) WHERE media_id IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_media_cover ON media(media_kind, is_linked, ts_sec DESC, id DESC);",
     )?;
     Ok(conn)
 }
@@ -148,6 +153,10 @@ pub fn rebuild_derived_tables(conn: &Connection) -> Result<()> {
     // Rebuild external-content FTS5 indexes in bulk (blazing fast)
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_msg_kind_ts ON messages(msg_kind, ts_sec DESC, is_me);
+         CREATE INDEX IF NOT EXISTS idx_msg_media ON messages(media_id, is_me, msg_kind) WHERE media_id IS NOT NULL;
+         DROP INDEX IF EXISTS idx_msg_sender_media;
+         CREATE INDEX IF NOT EXISTS idx_msg_sender_media_v2 ON messages(is_me, sender, msg_kind, media_path) WHERE media_id IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS idx_media_cover ON media(media_kind, is_linked, ts_sec DESC, id DESC);
          INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
          INSERT INTO activity_fts(activity_fts) VALUES('rebuild');
          INSERT INTO posts_fts(posts_fts) VALUES('rebuild');

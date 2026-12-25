@@ -1,5 +1,9 @@
 # Chronogram
 
+[![Release](https://img.shields.io/github/v/release/MzYouG/chronogram?style=flat-square)](https://github.com/MzYouG/chronogram/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/MzYouG/chronogram/ci.yml?label=CI&style=flat-square)](https://github.com/MzYouG/chronogram/actions/workflows/ci.yml)
+![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blue?style=flat-square)
+
 Fast, low-memory Linux & Windows native Instagram archive viewer & **Time Machine** written in **Rust** (`GTK4` + `libadwaita` + `GStreamer` + `SQLite FTS5`).
 
 Designed to make **10+ years of daily Instagram usage** feel instantaneous on modest laptops while keeping your original export folder **strictly read-only**.
@@ -16,7 +20,7 @@ Designed to make **10+ years of daily Instagram usage** feel instantaneous on mo
 - **Hybrid FTS5 + Fuzzy & Chronological Search Engine (`Ctrl+K`)**: zero-bloat search engine combining Unicode diacritic-folded **FTS5 BM25** with **`fts5vocab` fuzzy typo recovery** (Damerau-Levenshtein, Jaro-Winkler, trigram Dice), **inline operators** (`from:`, `in:`, `has:`, `is:`, `type:`, `after:`, `before:`, `on:`, `year:`, `month:`, `time:`, `"phrase"`, `-exclude`, `~fuzzy`), structured facet filters, **clickable chronological density sparkline**, grouped timeline headers, safe Pango highlight markup, and CSV export (with score & match kind).
 - **Authentic Instagram Replica Views**:
   - **Home Feed**: Story rings strip (full 9:16 **Story Viewer** with segmented progress bars & inline GStreamer video), Posts/Archived/Reposts feed.
-  - **Explore & Media Vault**: True virtualized `GtkGridView` with infinite scroll, multi-facet filters (`Posts`, `Stories`, `Archived`, `DM Photos`, `DM Videos`, `Voice Notes`, `Unlinked Vault`, `No-Ext Photos` detected by magic bytes, `★ Saved`), and full **Lightbox Inspector** with EXIF metadata and inline video/audio playback.
+  - **Explore & iOS Photos Gallery**: Four-mode gallery (**`Library`** | **`Albums`** | **`People`** | **`Your Capture`**) with virtualized `GtkGridView`, infinite scroll, `S`/`M`/`L` density presets, smart type/year/unlinked/no-ext albums, circular **`1:1` People & Senders avatars** (`"You"` pinned first in an IG gradient ring), and a dedicated **`Your Capture`** provenance dashboard splitting **Instagram In-App Camera** vs **Uploaded from Gallery/Share** vs **App Effects** vs **Reshares** vs **DM Sent** (honestly separated where Meta omits camera metadata on DM exports), plus a full **Lightbox Inspector** with provenance/sender/EXIF metadata and inline video/audio playback.
   - **Reels**: Vertical 9:16 video viewer with inline playback, scrub, mute, bookmark, and Jump to Day.
   - **Messages (Direct)**: Two-pane replica with **unified fuzzy conversation + message-content search** directly in the Messages search bar, quick filters (`Media`, `Voice`, `Links`, `Sent`, `~Fuzzy`), fuzzy in-chat search, `ⓘ` Chat Details & Shared Media drawer, virtualized `GtkListView`, O(log N) cursor pagination, inline photo/video previews, **inline voice-note playback** (`.mp4`/`.ogg`/`.aac`/`.wav`), shared Reel/Post cards, reaction chips, pin threads, and `📅 Date` jumper.
   - **Activity & Social**: Connections diff (`Mutuals`, `Not Following Back`, `Fans Only`, `Close Friends`, `Blocked`, `Restricted`, `Unfollowed`, `Requests`, `Contacts`), Story Interactions (likes, views, polls, questions, quizzes, countdowns, sliders), Comments, Saved & Collections, Account & Logs (profile changes, logins, searches, ads, videos watched).
@@ -48,12 +52,6 @@ curl -fsSL https://raw.githubusercontent.com/MzYouG/chronogram/main/install.sh |
 curl -fsSL https://raw.githubusercontent.com/MzYouG/chronogram/main/install.sh | bash -s -- --uninstall
 ```
 
-> **Note (private repository)**: While the repository is private, pass a read-only token via `GITHUB_TOKEN`:
-> ```bash
-> GITHUB_TOKEN=<your-token> curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
->   https://raw.githubusercontent.com/MzYouG/chronogram/main/install.sh | GITHUB_TOKEN=$GITHUB_TOKEN bash
-> ```
-
 ### Linux AppImage (`v0.1`)
 
 Download `chronogram-v0.1-x86_64.AppImage` from [Releases](https://github.com/MzYouG/chronogram/releases/tag/v0.1):
@@ -65,7 +63,9 @@ chmod +x chronogram-v0.1-x86_64.AppImage
 
 ### Windows (`v0.1`)
 
-Download `chronogram-v0.1-windows-x86_64.zip` from [Releases](https://github.com/MzYouG/chronogram/releases/tag/v0.1), extract the folder, and run `chronogram.exe` (bundles GTK4, libadwaita, GStreamer, and runtime DLLs).
+Download `chronogram-v0.1-windows-x86_64.zip` from [Releases](https://github.com/MzYouG/chronogram/releases/tag/v0.1), extract the folder, and run `chronogram.exe` (bundles GTK4, libadwaita, GStreamer, icon themes, GDK-Pixbuf loaders, and runtime DLLs).
+
+> **Note**: Prebuilt Windows binaries are currently unsigned. You can verify file integrity against `SHA256SUMS.txt` on the release page (`certutil -hashfile chronogram-v0.1-windows-x86_64.zip SHA256`), and choose **More info → Run anyway** if Windows SmartScreen prompts on first launch.
 
 ### Build From Source
 
@@ -117,6 +117,8 @@ chronogram --scale-test                           # Run 2M-message / 10-year str
   - Cold ingest + FTS5 index build: **~11.5 s**, peak RSS **~172 MB**, DB **~177 MB**
   - Hybrid Fuzzy search (with typo recovery): **~32 ms**
   - Operator search (`has:audio` / `from:me has:media`): **3.0 ms** / **22.9 ms**
+  - Gallery capture-split page (`IG Camera` vs `Uploaded`, 619K msgs indexed): **~9.4 ms**
+  - People & Senders media grouping (covering partial index): **~17.1 ms**
   - Time Machine full day snapshot: **~15–20 ms** (warm)
   - Large thread pagination (page 100): **1.7 ms**
   - Connections diff: **0.6 ms**

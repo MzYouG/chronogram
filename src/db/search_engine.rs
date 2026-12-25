@@ -2005,14 +2005,14 @@ mod tests {
 
     #[test]
     fn fold_and_squeeze_handle_diacritics_and_slang() {
-        assert_eq!(fold_text("Béjaïa Café ÉTÉ"), "bejaia cafe ete");
+        assert_eq!(fold_text("Montréal Café ÉTÉ"), "montreal cafe ete");
         assert_eq!(squeeze_repeats("heyyyyy goooood"), "heyy good");
     }
 
     #[test]
     fn fuzzy_metrics_recover_typos_and_transpositions() {
         assert_eq!(damerau_levenshtein_bounded("bonjour", "bonjor", 2), Some(1));
-        assert_eq!(damerau_levenshtein_bounded("bejaia", "bejaja", 2), Some(1));
+        assert_eq!(damerau_levenshtein_bounded("montreal", "montraal", 2), Some(1));
         assert_eq!(damerau_levenshtein_bounded("the", "teh", 1), Some(1));
         assert!(jaro_winkler("instagram", "instgram") > 0.90);
         assert!(trigram_dice("chronogram", "cronogram") > 0.65);
@@ -2051,32 +2051,32 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA_SQL).unwrap();
         conn.execute(
-            "INSERT INTO threads(id,folder_key,category,title,title_norm,message_count) VALUES(1,'inbox/a','inbox','Amine','amine',3)",
+            "INSERT INTO threads(id,folder_key,category,title,title_norm,message_count) VALUES(1,'inbox/a','inbox','Alex','alex',3)",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO messages(id,thread_id,sender,is_me,text,msg_kind,ts_sec,day_int,hour_of_day) VALUES(1,1,'Me',1,'Bonjour depuis Bejaia','text',1700000000,20231114,22)",
+            "INSERT INTO messages(id,thread_id,sender,is_me,text,msg_kind,ts_sec,day_int,hour_of_day) VALUES(1,1,'Me',1,'Bonjour depuis Montreal','text',1700000000,20231114,22)",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO messages(id,thread_id,sender,is_me,text,msg_kind,ts_sec,day_int,hour_of_day) VALUES(2,1,'Amine',0,'Spam message bonjour','text',1710000000,20240309,9)",
+            "INSERT INTO messages(id,thread_id,sender,is_me,text,msg_kind,ts_sec,day_int,hour_of_day) VALUES(2,1,'Alex',0,'Spam message bonjour','text',1710000000,20240309,9)",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO connections(id,list_kind,username,username_norm,display_name,ts_sec,day_int) VALUES(1,'follower','amine_dz','amine_dz','Amine',1690000000,20230722)",
+            "INSERT INTO connections(id,list_kind,username,username_norm,display_name,ts_sec,day_int) VALUES(1,'follower','alex_demo','alex_demo','Alex',1690000000,20230722)",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO connections(id,list_kind,username,username_norm,display_name,ts_sec,day_int) VALUES(2,'follower','amine_old','amine_old','Amine',1600000000,20200913)",
+            "INSERT INTO connections(id,list_kind,username,username_norm,display_name,ts_sec,day_int) VALUES(2,'follower','alex_old','alex_old','Alex',1600000000,20200913)",
             [],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO media(id,rel_path,basename,source_cat,media_kind,caption,ts_sec,day_int) VALUES(1,'media/a.jpg','bejaia_sunset.jpg','posts','image','Sunset view',1700000000,20231114)",
+            "INSERT INTO media(id,rel_path,basename,source_cat,media_kind,caption,ts_sec,day_int) VALUES(1,'media/a.jpg','montreal_sunset.jpg','posts','image','Sunset view',1700000000,20231114)",
             [],
         )
         .unwrap();
@@ -2101,7 +2101,7 @@ mod tests {
             day_to: Some(20231231),
             ..Default::default()
         };
-        let c_resp = hybrid_search(&conn, "/tmp", "amine", &f_conn);
+        let c_resp = hybrid_search(&conn, "/tmp", "alex", &f_conn);
         assert_eq!(c_resp.results.len(), 1);
         assert_eq!(c_resp.results[0].entity_id, 1);
 
@@ -2112,7 +2112,7 @@ mod tests {
             day_to: Some(20231130),
             ..Default::default()
         };
-        let m_resp = hybrid_search(&conn, "/tmp", "bejaja", &f_med);
+        let m_resp = hybrid_search(&conn, "/tmp", "montraal", &f_med);
         assert!(m_resp.results.iter().any(|r| r.entity_type == "media" && r.entity_id == 1));
     }
 }

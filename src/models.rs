@@ -506,6 +506,119 @@ pub struct IngestProgress {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediaProvenance {
+    #[default]
+    Unknown,
+    IgCamera,
+    Uploaded,
+    AppEffects,
+    Reshare,
+    DmSent,
+    DmReceived,
+}
+
+impl MediaProvenance {
+    pub fn short_badge(self) -> &'static str {
+        match self {
+            MediaProvenance::IgCamera => "IG CAM",
+            MediaProvenance::Uploaded => "UPLOAD",
+            MediaProvenance::AppEffects => "FX",
+            MediaProvenance::Reshare => "RESHARE",
+            MediaProvenance::DmSent => "SENT DM",
+            MediaProvenance::DmReceived => "DM",
+            MediaProvenance::Unknown => "",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MediaProvenance::IgCamera => "Taken with Instagram Camera",
+            MediaProvenance::Uploaded => "Uploaded from Gallery / Library",
+            MediaProvenance::AppEffects => "Instagram Creative Tool / Effect",
+            MediaProvenance::Reshare => "Reshared Post / Reel",
+            MediaProvenance::DmSent => "Sent in DM (Meta strips camera/gallery tag)",
+            MediaProvenance::DmReceived => "Received in DM",
+            MediaProvenance::Unknown => "Unclassified / Archive File",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GalleryAlbumKind {
+    AllMedia,
+    Photos,
+    Videos,
+    VoiceNotes,
+    GifsStickers,
+    Posts,
+    Archived,
+    Stories,
+    ResharedStories,
+    UnlinkedVault,
+    Extless,
+    Favorites,
+    // User's own media & capture-origin splits
+    YourAll,
+    YourIgCameraVideos,
+    YourIgCameraPhotos,
+    YourUploadedVideos,
+    YourUploadedPhotos,
+    YourAppEffectsVideos,
+    YourDmSentVideos,
+    YourDmSentPhotos,
+    // Smart groupings
+    Year(i32),
+    Person { sender: String, is_me: bool },
+}
+
+#[derive(Debug, Clone)]
+pub struct GalleryAlbumSummary {
+    pub kind: GalleryAlbumKind,
+    pub title: String,
+    pub subtitle: String,
+    pub count: i64,
+    pub bytes: i64,
+    pub cover_path: String,
+    pub cover_is_video: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct PersonMediaSummary {
+    pub sender: String,
+    pub is_me: bool,
+    pub total: i64,
+    pub photos: i64,
+    pub videos: i64,
+    pub audio: i64,
+    pub cover_path: String,
+    pub cover_is_video: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct UserCaptureBreakdown {
+    pub ig_cam_videos: i64,
+    pub ig_cam_photos: i64,
+    pub uploaded_videos: i64,
+    pub uploaded_photos: i64,
+    pub app_effect_videos: i64,
+    pub reshared_stories: i64,
+    pub dm_sent_videos: i64,
+    pub dm_sent_photos: i64,
+    pub total_user_items: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GalleryItem {
+    pub media: MediaItem,
+    pub sender: String,
+    pub thread_title: String,
+    pub is_me: bool,
+    pub provenance: MediaProvenance,
+    pub source_type: String,
+}
+
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaFilter {
     All,
