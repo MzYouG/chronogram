@@ -9,8 +9,8 @@ keywords = ["instagram", "archive", "gtk4", "sqlite", "time-machine"]
 categories = ["multimedia", "visualization"]
 
 [dependencies]
-gtk4 = { version = "0.11", features = ["v4_16"] }
-libadwaita = { version = "0.9", features = ["v1_6"] }
+gtk4 = { version = "0.11", features = ["v4_14"] }
+libadwaita = { version = "0.9", features = ["v1_5"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 gstreamer = "0.25"
 gstreamer-app = "0.25"
